@@ -152,10 +152,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   final Distance distance = const Distance();
   final OfflineMapController offlineMap = OfflineMapController();
   final TimetableStore timetable = TimetableStore();
-  bool mapReady = false,
-      planning = false,
-      planFailed = false,
-      startingLocation = false;
+  bool mapReady = false, planning = false, planFailed = false, locating = false;
   int requestLine = 0, requestPlan = 0, resultLimit = 50;
   (String?, bool, int, int)? mapPackState;
   LatLng? mapCenter;
@@ -163,10 +160,21 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   List<TransitStop> stationSearchResults = const [];
   List<TransitService> lineSearchResults = const [];
   Timer? moveDelay;
+  int locationSession = 0;
+  bool centerOnMapReady = false;
+  double sheetExtent = .45;
   StreamSubscription<Position>? locationSubscription;
-  LatLng? myLocation;
+  Position? myPosition;
+  LatLng? get myLocation {
+    final position = myPosition;
+    return position == null
+        ? null
+        : LatLng(position.latitude, position.longitude);
+  }
+
+  bool settingsFollowLocation = true;
+  bool showingSettings = false;
   bool locationEnabled = true, followingLocation = true;
-  String? locationStatus;
   Database? db;
   TransitNetwork? network;
   String? error;
@@ -194,7 +202,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(offlineMap.checkWhenDue());
     _load();
-    _startLocation();
+    unawaited(_loadLocationPreferences());
   }
 
   @override
@@ -203,74 +211,154 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       unawaited(offlineMap.checkWhenDue());
   }
 
-  Future<void> _startLocation({
-    bool requestPermission = false,
-    bool recenter = false,
+  Future<void> _loadLocationPreferences({bool initial = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final enabled = prefs.getBool('raha_location_enabled') ?? true;
+    final follow = prefs.getBool('raha_follow_location') ?? true;
+    final applyFollowSetting =
+        initial || !locationEnabled || settingsFollowLocation != follow;
+    if (applyFollowSetting) {
+      followingLocation = follow;
+    }
+    settingsFollowLocation = follow;
+    setState(() {
+      locationEnabled = enabled;
+      if (!enabled) {
+        myPosition = null;
+      }
+    });
+    if (!enabled || !followingLocation || locating) return;
+    await _locate(
+      moveCamera: applyFollowSetting || myPosition == null,
+      allowPrompt: false,
+      showError: false,
+    );
+  }
+
+  void _centerOnLocation() {
+    final point = myLocation;
+    if (!mapReady || point == null) return;
+    final camera = map.camera;
+    // The station panel covers the lower map. Center in the exposed area.
+    final offset = Offset(0, -camera.nonRotatedSize.y * sheetExtent / 2);
+    map.move(point, camera.zoom < 15 ? 15 : camera.zoom, offset: offset);
+  }
+
+  Future<void> _stopLocationStream() async {
+    final subscription = locationSubscription;
+    locationSubscription = null;
+    await subscription?.cancel();
+  }
+
+  void _startLocationStream() {
+    if (!followingLocation || locationSubscription != null) return;
+    locationSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+          ),
+        ).listen(
+          (position) {
+            if (!mounted || !followingLocation || showingSettings) return;
+            if (myPosition?.timestamp.isAfter(position.timestamp) ?? false)
+              return;
+            setState(() => myPosition = position);
+            _centerOnLocation();
+          },
+          onError: (Object error) {
+            if (!mounted) return;
+            if (followingLocation) {
+              setState(() => followingLocation = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('دریافت موقعیت زنده قطع شد.')),
+              );
+            }
+            unawaited(_stopLocationStream());
+          },
+          onDone: () => locationSubscription = null,
+        );
+  }
+
+  Future<void> _locate({
+    bool moveCamera = true,
+    bool allowPrompt = true,
+    bool showError = true,
   }) async {
-    if (startingLocation) return;
-    startingLocation = true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
-      final enabled = prefs.getBool('raha_location_enabled') ?? true;
-      setState(() {
-        locationEnabled = enabled;
-        followingLocation =
-            recenter || (prefs.getBool('raha_follow_location') ?? true);
-        locationStatus = null;
-        if (!enabled) myLocation = null;
-      });
-      if (!enabled) return;
+    if (!mounted || !locationEnabled || locating || showingSettings) return;
+    final session = locationSession;
+    bool isCurrent() => mounted && session == locationSession;
+    setState(() => locating = true);
+    String? failure;
+    Future<bool> canLocate() async {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        if (mounted)
-          setState(() => locationStatus = 'مکان‌یابی دستگاه خاموش است');
-        return;
+        failure = 'مکان‌یابی دستگاه خاموش است.';
+        return false;
       }
       var permission = await Geolocator.checkPermission();
-      if (mounted &&
-          requestPermission &&
+      if (isCurrent() &&
+          allowPrompt &&
           permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (!mounted) return;
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        setState(
-          () => locationStatus = permission == LocationPermission.deniedForever
-              ? 'مجوز مکان‌یابی را در تنظیمات اندروید فعال کنید'
-              : 'برای نمایش موقعیت، روی دکمهٔ موقعیت من بزنید',
-        );
-        return;
+      if (permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse)
+        return true;
+      failure = permission == LocationPermission.deniedForever
+          ? 'مجوز مکان‌یابی را در تنظیمات اندروید فعال کنید.'
+          : 'برای نمایش موقعیت، مجوز مکان‌یابی را بدهید.';
+      return false;
+    }
+
+    try {
+      if (!await canLocate() || !isCurrent()) return;
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      if (!isCurrent()) return;
+      if (!(myPosition?.timestamp.isAfter(position.timestamp) ?? false)) {
+        setState(() => myPosition = position);
       }
-      await locationSubscription?.cancel();
-      if (!mounted) return;
-      locationSubscription =
-          Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 15,
-            ),
-          ).listen(
-            (position) {
-              if (!mounted) return;
-              final point = LatLng(position.latitude, position.longitude);
-              setState(() {
-                myLocation = point;
-                locationStatus = null;
-              });
-              if (mapReady && followingLocation)
-                map.move(point, mapZoom < 14 ? 14 : mapZoom);
-            },
-            onError: (Object error) {
-              if (mounted)
-                setState(() => locationStatus = 'موقعیت فعلاً در دسترس نیست');
-            },
-          );
+      if (moveCamera) {
+        if (mapReady) {
+          _centerOnLocation();
+        } else {
+          centerOnMapReady = true;
+        }
+      }
+      _startLocationStream();
+    } on TimeoutException {
+      failure = 'موقعیت تازه پیدا نشد. دوباره تلاش کنید.';
     } catch (_) {
-      if (mounted)
-        setState(() => locationStatus = 'موقعیت فعلاً در دسترس نیست');
+      failure = 'موقعیت فعلاً در دسترس نیست.';
     } finally {
-      startingLocation = false;
+      if (isCurrent()) {
+        setState(() => locating = false);
+        final message = failure;
+        if (message != null && showError) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+    }
+  }
+
+  Future<void> _toggleFollowLocation() async {
+    setState(() => followingLocation = !followingLocation);
+    if (!followingLocation) {
+      await _stopLocationStream();
+    } else {
+      await _locate();
+      if (mounted &&
+          !locating &&
+          locationSubscription == null &&
+          followingLocation) {
+        setState(() => followingLocation = false);
+      }
     }
   }
 
@@ -494,7 +582,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   }
 
   void _mapMoved(MapCamera camera, bool hasGesture) {
-    if (hasGesture) followingLocation = false;
+    if (hasGesture && followingLocation) {
+      setState(() => followingLocation = false);
+      unawaited(_stopLocationStream());
+    }
     moveDelay?.cancel();
     moveDelay = Timer(const Duration(milliseconds: 150), () {
       if (!mounted) return;
@@ -1248,6 +1339,12 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   ? 'نقشه آفلاین فعال است'
                   : 'تنظیمات و نقشه آفلاین',
               onPressed: () async {
+                showingSettings = true;
+                locationSession++;
+                centerOnMapReady = false;
+                setState(() => locating = false);
+                await _stopLocationStream();
+                if (!context.mounted) return;
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => RahaSettingsPage(
@@ -1259,14 +1356,9 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ),
                   ),
                 );
-                await locationSubscription?.cancel();
-                locationSubscription = null;
-                if (mounted) {
-                  setState(() {
-                    myLocation = null;
-                  });
-                  await _startLocation();
-                }
+                if (!mounted) return;
+                showingSettings = false;
+                await _loadLocationPreferences(initial: false);
               },
               icon: Icon(
                 offlineMap.installed
@@ -1290,9 +1382,16 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 initialZoom: 11,
                 onMapReady: () {
                   mapReady = true;
-                  if (followingLocation && myLocation != null)
-                    map.move(myLocation!, 14);
-                  _mapMoved(map.camera, false);
+                  // flutter_map attaches its listeners after onMapReady.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    if (centerOnMapReady) {
+                      centerOnMapReady = false;
+                      _centerOnLocation();
+                    }
+                    _mapMoved(map.camera, false);
+                  });
+                  WidgetsBinding.instance.ensureVisualUpdate();
                 },
                 onPositionChanged: _mapMoved,
               ),
@@ -1335,19 +1434,24 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       ),
                   ],
                 ),
+                if (locationEnabled &&
+                    myLocation != null &&
+                    myPosition!.accuracy.isFinite &&
+                    myPosition!.accuracy > 0)
+                  CircleLayer(
+                    circles: [
+                      CircleMarker(
+                        point: myLocation!,
+                        radius: myPosition!.accuracy,
+                        useRadiusInMeter: true,
+                        color: const Color(0x30007cda),
+                        borderColor: const Color(0x70007cda),
+                        borderStrokeWidth: 1,
+                      ),
+                    ],
+                  ),
                 MarkerLayer(
                   markers: [
-                    if (myLocation != null && locationEnabled)
-                      Marker(
-                        point: myLocation!,
-                        width: 42,
-                        height: 42,
-                        child: const Icon(
-                          Icons.my_location,
-                          size: 30,
-                          color: Color(0xff007cda),
-                        ),
-                      ),
                     ...stationFeatures.map((f) {
                       final stopId =
                           (f.mode == 'metro' ? 'metro:' : 'bus:') + f.id;
@@ -1405,6 +1509,30 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       ),
                   ],
                 ),
+                if (locationEnabled && myLocation != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: myLocation!,
+                        width: 20,
+                        height: 20,
+                        child: const IgnorePointer(
+                          child: Semantics(
+                            label: 'موقعیت من',
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xff007cda),
+                                border: Border.fromBorderSide(
+                                  BorderSide(color: Colors.white, width: 2.5),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 const RichAttributionWidget(
                   attributions: [
                     TextSourceAttribution('© OpenStreetMap contributors'),
@@ -1415,31 +1543,31 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
             Positioned(
               top: 61,
               left: 12,
-              child: FloatingActionButton.small(
-                heroTag: 'locate',
-                tooltip: locationStatus ?? 'موقعیت من',
-                onPressed: !locationEnabled
-                    ? null
-                    : () async {
-                        setState(() => followingLocation = true);
-                        if (myLocation != null) {
-                          map.move(myLocation!, 15);
-                        } else {
-                          await _startLocation(
-                            requestPermission: true,
-                            recenter: true,
-                          );
-                          if (mounted && locationStatus != null)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(locationStatus!)),
-                            );
-                        }
-                      },
-                child: Icon(
-                  followingLocation
-                      ? Icons.my_location
-                      : Icons.location_searching,
-                ),
+              child: Column(
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'locate',
+                    tooltip: locating ? 'در حال دریافت موقعیت…' : 'موقعیت من',
+                    onPressed: locationEnabled && !locating ? _locate : null,
+                    child: locating
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                  ),
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(
+                    heroTag: 'follow-location',
+                    tooltip: followingLocation
+                        ? 'توقف دنبال‌کردن موقعیت'
+                        : 'شروع دنبال‌کردن موقعیت',
+                    onPressed: locationEnabled ? _toggleFollowLocation : null,
+                    child: Icon(
+                      followingLocation ? Icons.gps_fixed : Icons.gps_not_fixed,
+                    ),
+                  ),
+                ],
               ),
             ),
             Positioned(
@@ -1485,14 +1613,20 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 right: 12,
                 child: Chip(label: Text('خارج از محدودهٔ نقشهٔ آفلاین')),
               ),
-            DraggableScrollableSheet(
-              initialChildSize: .45,
-              minChildSize: .39,
-              maxChildSize: .86,
-              snap: true,
-              snapSizes: const [.45, .7],
-              builder: (context, scrollController) =>
-                  _bottomPanel(scrollController),
+            NotificationListener<DraggableScrollableNotification>(
+              onNotification: (notification) {
+                sheetExtent = notification.extent;
+                return false;
+              },
+              child: DraggableScrollableSheet(
+                initialChildSize: .45,
+                minChildSize: .39,
+                maxChildSize: .86,
+                snap: true,
+                snapSizes: const [.45, .7],
+                builder: (context, scrollController) =>
+                    _bottomPanel(scrollController),
+              ),
             ),
           ],
         ),
@@ -1504,7 +1638,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     moveDelay?.cancel();
-    locationSubscription?.cancel();
+    unawaited(_stopLocationStream());
     unawaited(timetable.dispose());
     query.dispose();
     map.dispose();

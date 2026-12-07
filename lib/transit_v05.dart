@@ -1520,10 +1520,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                         point: myLocation!,
                         width: 20,
                         height: 20,
-                        child: const IgnorePointer(
+                        child: IgnorePointer(
                           child: Semantics(
                             label: 'موقعیت من',
-                            child: DecoratedBox(
+                            child: const DecoratedBox(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: Color(0xff007cda),

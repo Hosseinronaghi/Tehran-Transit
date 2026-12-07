@@ -228,12 +228,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         myPosition = null;
       }
     });
-    if (!enabled || !followingLocation || locating) return;
-    await _locate(
-      moveCamera: applyFollowSetting || myPosition == null,
-      allowPrompt: false,
-      showError: false,
-    );
+    if (!enabled) return;
+    await _locate(freshFix: false, allowPrompt: false, showError: false);
   }
 
   void _centerOnLocation() {
@@ -252,7 +248,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   }
 
   void _startLocationStream() {
-    if (!followingLocation || locationSubscription != null) return;
+    if (locationSubscription != null) return;
     locationSubscription =
         Geolocator.getPositionStream(
           locationSettings: const LocationSettings(
@@ -261,11 +257,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           ),
         ).listen(
           (position) {
-            if (!mounted || !followingLocation || showingSettings) return;
+            if (!mounted || showingSettings) return;
             if (myPosition?.timestamp.isAfter(position.timestamp) ?? false)
               return;
             setState(() => myPosition = position);
-            _centerOnLocation();
+            if (followingLocation) {
+              if (mapReady) {
+                _centerOnLocation();
+              } else {
+                centerOnMapReady = true;
+              }
+            }
           },
           onError: (Object error) {
             if (!mounted) return;
@@ -282,7 +284,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   }
 
   Future<void> _locate({
-    bool moveCamera = true,
+    bool freshFix = true,
     bool allowPrompt = true,
     bool showError = true,
   }) async {
@@ -313,6 +315,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
     try {
       if (!await canLocate() || !isCurrent()) return;
+      if (!freshFix) {
+        _startLocationStream();
+        return;
+      }
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -323,12 +329,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       if (!(myPosition?.timestamp.isAfter(position.timestamp) ?? false)) {
         setState(() => myPosition = position);
       }
-      if (moveCamera) {
-        if (mapReady) {
-          _centerOnLocation();
-        } else {
-          centerOnMapReady = true;
-        }
+      if (mapReady) {
+        _centerOnLocation();
+      } else {
+        centerOnMapReady = true;
       }
       _startLocationStream();
     } on TimeoutException {
@@ -349,16 +353,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   Future<void> _toggleFollowLocation() async {
     setState(() => followingLocation = !followingLocation);
-    if (!followingLocation) {
-      await _stopLocationStream();
-    } else {
-      await _locate();
-      if (mounted &&
-          !locating &&
-          locationSubscription == null &&
-          followingLocation) {
-        setState(() => followingLocation = false);
-      }
+    if (!followingLocation) return;
+    if (myPosition != null && locationSubscription != null) {
+      _centerOnLocation();
+      return;
+    }
+    await _locate();
+    if (mounted &&
+        !locating &&
+        locationSubscription == null &&
+        followingLocation) {
+      setState(() => followingLocation = false);
     }
   }
 
@@ -584,7 +589,6 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   void _mapMoved(MapCamera camera, bool hasGesture) {
     if (hasGesture && followingLocation) {
       setState(() => followingLocation = false);
-      unawaited(_stopLocationStream());
     }
     moveDelay?.cancel();
     moveDelay = Timer(const Duration(milliseconds: 150), () {

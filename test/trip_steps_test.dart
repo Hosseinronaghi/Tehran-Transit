@@ -55,7 +55,8 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('۱۱۰ متر'), findsOneWidget);
+      expect(find.text('پیاده حدود ۱۱۰ متر هوایی'), findsOneWidget);
+      expect(find.text('پیاده · حدود ۱۱۰ متر'), findsOneWidget);
       final title = find.textContaining('اتوبوس خط ۱۲');
       await tester.ensureVisible(title);
       await tester.tap(title);

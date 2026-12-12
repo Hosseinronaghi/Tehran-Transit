@@ -627,13 +627,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     final term = normalizeTransitSearch(query.text);
     final key = (category, term);
     if (stationSearchKey == key) return stationSearchResults;
+    final numeric = int.tryParse(term) != null;
     final ranked = <(TransitStop, int)>[];
     for (final stop in allStops) {
       if (category != 'all' && !stop.inMode(category)) continue;
       var rank = term.isEmpty
           ? 0
           : _searchRank(graph.stopSearch[stop.id] ?? '', term);
-      if (rank == 3 && stop.lines.any((line) => line.split(':').last == term))
+      if (term.isNotEmpty && stop.matchesCode(term)) rank = 0;
+      if (numeric &&
+          rank == 3 &&
+          stop.lines.any((line) => line.split(':').last == term))
         rank = 2;
       if (rank < 3) ranked.add((stop, rank));
     }
@@ -889,8 +893,16 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   'ایستگاه ' +
                       _modeName(stop.mode) +
                       ' · ' +
-                      persianDigits(stop.id.split(':').last),
+                      persianDigits(stop.code),
                 ),
+                if (stop.mode == 'metro' &&
+                    !(network!.edges[stop.id]?.any(
+                          (e) => e.service.startsWith('metro:'),
+                        ) ??
+                        false))
+                  const Text(
+                    'اتصال ریلی این ایستگاه در دادهٔ آفلاین ثبت نشده است.',
+                  ),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -1028,6 +1040,9 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       title: Text(stop.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         _modeName(stop.mode) +
+            (stop.mode == 'metro'
+                ? ''
+                : ' · شناسه ${persianDigits(stop.code)}') +
             meterLabel +
             (stop.lines.isEmpty
                 ? ''
@@ -1319,7 +1334,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                             padding: EdgeInsets.all(14),
                             child: Text(
                               'بین این دو ایستگاه، مسیر متصل در داده فعلی پیدا نشد. '
-                              'نام ایستگاه‌ها را بررسی کنید.',
+                              'ایستگاه نزدیک دیگری را امتحان کنید. ممکن است دادهٔ مسیر ناقص باشد.',
                             ),
                           )
                         : _routeSummary(currentPlan!),
@@ -1346,7 +1361,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                               : 'جستجوی ایستگاه مقصد')
                         : panel == 'lines'
                         ? 'جستجوی خط مترو، BRT یا اتوبوس'
-                        : 'جستجوی ایستگاه مترو، BRT یا اتوبوس',
+                        : 'نام ایستگاه، شناسه یا شمارهٔ خط',
                     suffixIcon: query.text.isEmpty
                         ? null
                         : IconButton(

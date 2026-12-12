@@ -13,6 +13,10 @@ class TransitStop {
   TransitStop(this.id, this.name, this.mode, this.point, [Set<String>? lines])
     : lines = lines ?? <String>{};
 
+  String get code => id.substring(id.indexOf(':') + 1);
+  bool matchesCode(String term) =>
+      term.isNotEmpty && code.toLowerCase() == term;
+
   bool inMode(String value) =>
       mode == value || lines.any((line) => line.startsWith('$value:'));
 }

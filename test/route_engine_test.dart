@@ -3,6 +3,15 @@ import 'package:latlong2/latlong.dart';
 import 'package:tehran_transit/route_engine.dart';
 
 void main() {
+  test('Persian and Arabic digits identify a stop among duplicate names', () {
+    final a = TransitStop('bus:348', 'مدرسه', 'bus', const LatLng(35.7, 51.4));
+    final b = TransitStop('bus:349', 'مدرسه', 'bus', const LatLng(35.7, 51.41));
+    for (final input in ['۳۴۸', '٣٤٨', '348']) {
+      final term = normalizeTransitSearch(input);
+      expect(a.matchesCode(term), isTrue);
+      expect(b.matchesCode(term), isFalse);
+    }
+  });
   test(
     'nearby results are ordered, radius limited and exclude self for transfers',
     () {

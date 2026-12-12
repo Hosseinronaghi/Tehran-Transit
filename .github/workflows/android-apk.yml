@@ -40,6 +40,7 @@ jobs:
           java-version: '21'
       - name: Generate and validate offline transit data
         run: |
+          python3 -m unittest discover -s scripts -p "test_*.py"
           python3 scripts/build_database.py assets/data/tehran_bus_stations.json assets/data/transit.sqlite
           python3 scripts/validate_assets.py assets/data/transit.sqlite assets/data/rail_brt.geojson
       - uses: subosito/flutter-action@v2
@@ -116,7 +117,28 @@ jobs:
             ! grep -q 'CN=Android Debug' apk-signing.txt
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Compare against the last published Android package
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' > "$RUNNER_TEMP/releases.json"
+          jq -sr '[.[][] | select(.draft == false and .prerelease == false)
+            | .assets[] | select(.name | ascii_downcase | endswith(".apk"))]
+            | sort_by(.created_at) | last | .id // empty' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/previous-id"
+          id="$(cat "$RUNNER_TEMP/previous-id")"
+          if [[ -n "$id" ]]; then
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api -H 'Accept: application/octet-stream' "repos/{owner}/{repo}/releases/assets/$id" > "$RUNNER_TEMP/previous.apk"
+            tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+            python3 scripts/check_upgrade.py "$tools" "$RUNNER_TEMP/previous.apk" build/app/outputs/flutter-apk/app-release.apk
+          else
+            echo "::notice::First stable APK. Only the pinned certificate is available for verification."
+          fi
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.publish }}
         with:
           name: tehran-transit-apk
           if-no-files-found: error

@@ -29,6 +29,16 @@ class RahaAppUpdate {
     return 0;
   }
 
+  static bool isUpgrade(String installed, String candidate) {
+    int? code(String value) =>
+        value.contains('+') ? int.tryParse(value.split('+').last) : null;
+    final current = code(installed), next = code(candidate);
+    return current != null &&
+        next != null &&
+        next > current &&
+        compareVersions(candidate, installed) > 0;
+  }
+
   static Future<RahaAppUpdate?> check() async {
     final info = await PackageInfo.fromPlatform();
     final client = HttpClient()
@@ -64,8 +74,7 @@ class RahaAppUpdate {
             .firstMatch(release['tag_name']?.toString() ?? '');
         if (versionMatch == null) continue;
         final version = versionMatch.group(1)!;
-        if (compareVersions(version, '${info.version}+${info.buildNumber}') <=
-            0)
+        if (!isUpgrade('${info.version}+${info.buildNumber}', version))
           continue;
         final assets = release['assets'];
         if (assets is! List) continue;
@@ -75,7 +84,7 @@ class RahaAppUpdate {
           final url = Uri.tryParse(
             asset['browser_download_url']?.toString() ?? '',
           );
-          if (!name.endsWith('.apk') ||
+          if (name != 'raha-tehran-$version.apk' ||
               url == null ||
               url.scheme != 'https' ||
               url.host != 'github.com' ||

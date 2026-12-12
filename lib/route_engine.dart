@@ -196,18 +196,29 @@ class TransitNetwork {
     }
   }
 
-  List<TransitStop> nearby(TransitStop s, {double radius = 350}) {
+  List<TransitStop> nearby(TransitStop s, {double radius = 350}) =>
+      nearPoint(s.point, radius: radius, exclude: s.id);
+
+  List<TransitStop> nearPoint(
+    LatLng point, {
+    required double radius,
+    String? exclude,
+  }) {
+    if (!valid(point.latitude, point.longitude) ||
+        !radius.isFinite ||
+        radius <= 0)
+      return [];
     final latitude = radius / 110000;
-    final longitude = latitude / math.cos(s.point.latitude * math.pi / 180);
+    final longitude = latitude / math.cos(point.latitude * math.pi / 180);
     final found = <(TransitStop, double)>[];
     for (final other in inBounds(
-      s.point.latitude - latitude,
-      s.point.longitude - longitude,
-      s.point.latitude + latitude,
-      s.point.longitude + longitude,
+      point.latitude - latitude,
+      point.longitude - longitude,
+      point.latitude + latitude,
+      point.longitude + longitude,
     )) {
-      if (other.id == s.id) continue;
-      final meters = distance.as(LengthUnit.Meter, s.point, other.point);
+      if (other.id == exclude) continue;
+      final meters = distance.as(LengthUnit.Meter, point, other.point);
       if (meters <= radius) found.add((other, meters));
     }
     found.sort((a, b) => a.$2.compareTo(b.$2));

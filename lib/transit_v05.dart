@@ -22,6 +22,7 @@ import 'raha_settings.dart';
 import 'route_engine.dart';
 import 'timetable.dart';
 import 'timetable_page.dart';
+import 'trip_steps.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -166,12 +167,15 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   final sheet = DraggableScrollableController();
   ScrollController? resultsScroll;
   Set<String> saved = {};
-  bool savedOnly = false, nearbyOnly = false;
+  bool savedOnly = false, nearbyOnly = false, editingEndpoint = false;
   static const savedKey = 'raha_saved_stops_v1';
 
   void _reveal(double extent) {
     if (resultsScroll?.hasClients == true) resultsScroll!.jumpTo(0);
-    if (sheet.isAttached) sheet.jumpTo(extent);
+    if (sheet.isAttached) {
+      sheet.jumpTo(extent);
+      sheetExtent = sheet.size;
+    }
   }
 
   Future<void> _bookmark(TransitStop stop) async {
@@ -222,6 +226,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   TransitNetwork? network;
   String? error;
   List<_MapFeature> features = [];
+  final metroByLine = <String, List<TransitStop>>{};
+  final stations = <_MapFeature>[], routes = <_MapFeature>[];
   List<TransitService> lines = [];
   List<TransitStop> allStops = [];
   List<LatLng> selectedBusLine = [];
@@ -262,7 +268,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   Future<void> _loadLocationPreferences({bool initial = true}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || showingSettings) return;
+    if (!mounted ||
+        showingSettings ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused)
+      return;
     final enabled = prefs.getBool('raha_location_enabled') ?? true;
     final follow = prefs.getBool('raha_follow_location') ?? true;
     final applyFollowSetting =
@@ -274,6 +283,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     setState(() {
       locationEnabled = enabled;
       if (!enabled) {
+        nearbyOnly = false;
         myPosition = null;
       }
     });
@@ -379,6 +389,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         setState(() => myPosition = position);
       }
       if (mapReady) {
+        if (sheetExtent > .65) _reveal(.42);
         _centerOnLocation();
       } else {
         centerOnMapReady = true;
@@ -520,6 +531,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         db = database;
         error = null;
         features = parsed;
+        stations.addAll(parsed.where((f) => f.kind == 'station'));
+        routes.addAll(
+          parsed.where((f) => f.kind == 'route' && f.points.length > 1),
+        );
         network = graph;
         lines = services;
         allStops = graph.stops.values.toList()
@@ -531,6 +546,11 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
             if (comparison != 0) return comparison;
             return a.name.compareTo(b.name);
           });
+        for (final stop in allStops.where((s) => s.mode == 'metro')) {
+          for (final line in stop.lines) {
+            (metroByLine[line] ??= []).add(stop);
+          }
+        }
       });
     } catch (_) {
       await opened?.close();
@@ -582,6 +602,12 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     _reveal(value == 'route' ? .66 : .48);
     setState(() {
       panel = value;
+      editingEndpoint = false;
+      if (value == 'route') {
+        requestLine++;
+        selectedService = null;
+        selectedBusLine = [];
+      }
       savedOnly = false;
       nearbyOnly = false;
       query.clear();
@@ -663,7 +689,6 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     _reveal(.36);
     final ticket = ++requestLine;
-    requestPlan++;
     final directions = network?.directions[service.routeId] ?? const <String>{};
     final activeDirection =
         selectedDirection ??
@@ -678,9 +703,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       centerOnMapReady = false;
       selectedService = service;
       direction = activeDirection;
-      planning = false;
       selectedStop = null;
-      currentPlan = null;
       showLines = true;
       selectedBusLine = [];
     });
@@ -738,7 +761,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       return;
     }
     requestLine++;
-    final ticket = ++requestPlan;
+    final ticket = routing ? ++requestPlan : requestPlan;
     setState(() {
       followingLocation = false;
       centerOnMapReady = false;
@@ -748,6 +771,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       selectedStop = stop;
       selectedService = null;
       if (routing) {
+        editingEndpoint = false;
         if (routeTarget == 'origin') {
           origin = stop;
           routeTarget = 'destination';
@@ -763,8 +787,6 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         currentPlan = null;
         planFailed = false;
         planning = origin != null && destination != null;
-      } else {
-        planning = false;
       }
     });
     if (!routing || !planning) {
@@ -786,7 +808,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       planFailed = failed;
       planning = false;
     });
-    _reveal(.48);
+    if (panel != 'route') return;
+    _reveal(.56);
     _fit(result?.stops.map((s) => s.point).toList() ?? [stop.point]);
   }
 
@@ -1053,15 +1076,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           leading: Icon(Icons.train, color: _modeColor('metro')),
           title: Text(service.label),
           subtitle: Text(
-            persianDigits(
-                  allStops
-                      .where(
-                        (s) =>
-                            s.mode == 'metro' && s.lines.contains(service.id),
-                      )
-                      .length,
-                ) +
-                ' ایستگاه',
+            persianDigits(metroByLine[service.id]?.length ?? 0) + ' ایستگاه',
           ),
           children: [
             ListTile(
@@ -1069,9 +1084,9 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
               title: const Text('نمایش خط روی نقشه'),
               onTap: () => _chooseLine(service),
             ),
-            ...allStops
-                .where((s) => s.mode == 'metro' && s.lines.contains(service.id))
-                .map(_stationTile),
+            ...(metroByLine[service.id] ?? const <TransitStop>[]).map(
+              _stationTile,
+            ),
           ],
         ),
       ),
@@ -1079,71 +1094,108 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     ];
   }
 
-  Widget _routeSummary(TransitPlan route) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.alt_route_rounded),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'مسیر پیشنهادی · ' +
-                        persianDigits(route.transfers) +
-                        ' تعویض خط',
-                    style: Theme.of(context).textTheme.titleMedium,
+  Widget _routeSummary(TransitPlan route) => TripSteps(
+    plan: route,
+    services: network!.services,
+    colorFor: _modeColor,
+    onFocus: (leg) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => followingLocation = false);
+      _reveal(.32);
+      _fit(leg.stops.map((s) => s.point).toList());
+    },
+  );
+
+  List<Marker> _markers(
+    TransitNetwork graph,
+    Iterable<_MapFeature> rail,
+    Iterable<TransitStop> local,
+  ) {
+    if (!mapReady || mapBounds == null) return [];
+    final groups = <(int, int), List<(TransitStop, Color)>>{};
+    final camera = map.camera;
+    var serial = 0;
+    void add(TransitStop stop, Color color) {
+      final pixel = camera.project(stop.point, mapZoom);
+      final key = mapZoom >= 16 || selectedStop?.id == stop.id
+          ? (-1, serial++)
+          : ((pixel.x / 36).floor(), (pixel.y / 36).floor());
+      (groups[key] ??= []).add((stop, color));
+    }
+
+    for (final f in rail) {
+      final stop = graph.stops[(f.mode == 'metro' ? 'metro:' : 'bus:') + f.id];
+      if (stop != null) add(stop, _featureColor(f));
+    }
+    for (final stop in local) {
+      add(stop, _modeColor('bus'));
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return groups.values.map((items) {
+      final (stop, color) = items.first;
+      final grouped = items.length > 1;
+      final selected = selectedStop?.id == stop.id;
+      final label = grouped
+          ? '${persianDigits(items.length)} ایستگاه، بزرگ‌نمایی'
+          : '${_modeName(stop.mode)} ${stop.name}';
+      return Marker(
+        point: stop.point,
+        width: 42,
+        height: 42,
+        child: Semantics(
+          button: true,
+          label: label,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (!grouped) {
+                _pickStop(stop);
+                return;
+              }
+              setState(() => followingLocation = false);
+              _reveal(.28);
+              final h = map.camera.nonRotatedSize.y;
+              map.move(stop.point, mapZoom + 2, offset: Offset(0, -h * .14));
+            },
+            child: Center(
+              child: Container(
+                alignment: Alignment.center,
+                width: grouped || selected ? 34 : 26,
+                height: grouped || selected ? 34 : 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: grouped
+                      ? scheme.primary
+                      : selected
+                      ? scheme.primaryContainer
+                      : Colors.white,
+                  border: Border.all(
+                    color: grouped ? scheme.surface : color,
+                    width: 1.6,
                   ),
                 ),
-              ],
+                child: grouped
+                    ? FittedBox(
+                        child: Text(
+                          persianDigits(items.length),
+                          style: TextStyle(
+                            color: scheme.onPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      )
+                    : Icon(
+                        _modeIcon(stop.mode),
+                        size: selected ? 22 : 17,
+                        color: selected ? scheme.onPrimaryContainer : color,
+                      ),
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'پیاده‌روی بین ایستگاه‌ها: حدود ' +
-                  persianDigits(route.walkingMeters.round()) +
-                  ' متر هوایی',
-            ),
-            const SizedBox(height: 6),
-            ...route.legs.map((leg) {
-              final svc = network?.services[leg.service];
-              final title = leg.service == 'walk'
-                  ? 'جابجایی پیاده (تقریبی)'
-                  : '${svc?.label ?? leg.service}${leg.direction == null ? '' : ' · ${timetableDirection(leg.direction!)}'}';
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  leg.service == 'walk'
-                      ? Icons.directions_walk
-                      : _modeIcon(svc?.mode ?? 'bus'),
-                ),
-                title: Text(title),
-                subtitle: Text(
-                  leg.stops.first.name +
-                      ' → ' +
-                      leg.stops.last.name +
-                      ' · ' +
-                      mathCount(leg.stops.length - 1) +
-                      ' بخش',
-                ),
-              );
-            }),
-            const Text(
-              'مسیر شماتیک است. نقاط روی مسیر، جابه‌جایی پیاده را نشان می‌دهند. '
-              'زمان واقعی، جهت پیاده‌روی و وضعیت خطوط بررسی نشده‌اند.',
-              style: TextStyle(fontSize: 11),
-            ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
+    }).toList();
   }
-
-  String mathCount(int n) => persianDigits(n);
 
   Widget _pickButton(String kind, TransitStop? selected) {
     final active = routeTarget == kind;
@@ -1153,6 +1205,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           _reveal(.82);
           routeTarget = kind;
           query.clear();
+          editingEndpoint = true;
         }),
         icon: Icon(kind == 'origin' ? Icons.trip_origin : Icons.place),
         label: Text(
@@ -1245,6 +1298,32 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ],
                   ),
                 ],
+                if (panel == 'route' && editingEndpoint && currentPlan != null)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      editingEndpoint = false;
+                      query.clear();
+                    }),
+                    child: const Text('بازگشت به مسیر'),
+                  ),
+                if (!editingEndpoint && query.text.isEmpty) ...[
+                  if (panel == 'route' && origin != null && destination != null)
+                    planning
+                        ? const LinearProgressIndicator()
+                        : planFailed
+                        ? const Text(
+                            'محاسبهٔ مسیر ممکن نشد. ایستگاه مقصد را دوباره انتخاب کنید.',
+                          )
+                        : currentPlan == null
+                        ? const Padding(
+                            padding: EdgeInsets.all(14),
+                            child: Text(
+                              'بین این دو ایستگاه، مسیر متصل در داده فعلی پیدا نشد. '
+                              'نام ایستگاه‌ها را بررسی کنید.',
+                            ),
+                          )
+                        : _routeSummary(currentPlan!),
+                ],
                 const SizedBox(height: 9),
                 TextField(
                   controller: query,
@@ -1285,7 +1364,12 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 50,
+                  height:
+                      MediaQuery.textScalerOf(context)
+                          .scale(16)
+                          .clamp(16, 48)
+                          .toDouble() +
+                      34.0,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
@@ -1357,6 +1441,15 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 4),
+                if (panel == 'route' && currentPlan != null)
+                  TextButton.icon(
+                    onPressed: () {
+                      _reveal(.3);
+                      _fit(currentPlan!.stops.map((s) => s.point).toList());
+                    },
+                    icon: const Icon(Icons.zoom_out_map),
+                    label: const Text('نمایش کل مسیر'),
+                  ),
                 if (panel == 'route' && (origin != null || destination != null))
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
@@ -1367,7 +1460,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                         requestPlan++;
                         setState(() {
                           origin = destination = selectedStop = null;
-                          planning = planFailed = false;
+                          editingEndpoint = planning = planFailed = false;
                           currentPlan = null;
                           routeTarget = 'origin';
                           query.clear();
@@ -1429,22 +1522,6 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
-                if (panel == 'route' && origin != null && destination != null)
-                  planning
-                      ? const LinearProgressIndicator()
-                      : planFailed
-                      ? const Text(
-                          'محاسبهٔ مسیر ممکن نشد. ایستگاه مقصد را دوباره انتخاب کنید.',
-                        )
-                      : currentPlan == null
-                      ? const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: Text(
-                            'بین این دو ایستگاه، مسیر متصل در داده فعلی پیدا نشد. '
-                            'نام ایستگاه‌ها را بررسی کنید.',
-                          ),
-                        )
-                      : _routeSummary(currentPlan!),
                 if (panel == 'lines')
                   ..._groupedServices(
                     serviceResults.take(resultLimit).toList(),
@@ -1517,17 +1594,12 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     }
 
     final linesOnMap = showLines
-        ? features.where(
-            (f) => f.kind == 'route' && _mapMode(f.mode) && f.points.length > 1,
-          )
+        ? routes.where((f) => _mapMode(f.mode))
         : <_MapFeature>[];
     final bounds = mapBounds;
-    final stationFeatures = features.where(
+    final stationFeatures = stations.where(
       (f) =>
-          f.kind == 'station' &&
-          _mapMode(f.mode) &&
-          f.points.isNotEmpty &&
-          (bounds == null || bounds.contains(f.points.first)),
+          _mapMode(f.mode) && bounds != null && bounds.contains(f.points.first),
     );
     final busStops = bus && mapZoom >= 13 && bounds != null
         ? graph
@@ -1719,39 +1791,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ),
                   MarkerLayer(
                     markers: [
-                      ...stationFeatures.map((f) {
-                        final stopId =
-                            (f.mode == 'metro' ? 'metro:' : 'bus:') + f.id;
-                        final stop = graph.stops[stopId];
-                        return Marker(
-                          point: f.points.first,
-                          width: 34,
-                          height: 34,
-                          child: GestureDetector(
-                            onTap: stop == null ? null : () => _pickStop(stop),
-                            child: Icon(
-                              _modeIcon(f.mode),
-                              size: 24,
-                              color: _featureColor(f),
-                            ),
-                          ),
-                        );
-                      }),
-                      ...busStops.map(
-                        (stop) => Marker(
-                          point: stop.point,
-                          width: 28,
-                          height: 28,
-                          child: GestureDetector(
-                            onTap: () => _pickStop(stop),
-                            child: Icon(
-                              _modeIcon('bus'),
-                              size: 21,
-                              color: _modeColor('bus'),
-                            ),
-                          ),
-                        ),
-                      ),
+                      ..._markers(graph, stationFeatures, busStops),
                       if (panel == 'route' && origin != null)
                         Marker(
                           point: origin!.point,

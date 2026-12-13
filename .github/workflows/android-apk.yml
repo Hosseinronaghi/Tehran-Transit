@@ -60,6 +60,14 @@ jobs:
       - name: Mark preview builds
         if: ${{ !inputs.publish }}
         run: python3 scripts/configure_android_signing.py
+      - name: Isolate requested build 12 preview from existing installs
+        if: github.event_name == 'pull_request' && github.event.number == 1 && github.head_ref == 'feature/raha-0-6-3-navigation-settings'
+        run: |
+          if grep -qx 'version: 0.6.4+12' pubspec.yaml; then
+            sed -i '/applicationId = "org.tehrantransit.tehran_transit"/a\        applicationIdSuffix = ".preview12"' android/app/build.gradle.kts
+            sed -i 's/android:label="رها تهران"/android:label="رها تهران آزمایشی ۱۲"/' android/app/src/main/AndroidManifest.xml
+            echo "PREVIEW_SUFFIX=.preview12" >> "$GITHUB_ENV"
+          fi
       - name: Install locked dependencies
         run: flutter pub get --enforce-lockfile
       - name: Check formatting and analyze app
@@ -108,7 +116,7 @@ jobs:
           name="${version%+*}"
           code="${version##*+}"
           "$tools/aapt" dump badging "$apk" > apk-badging.txt
-          grep -F "package: name='org.tehrantransit.tehran_transit' versionCode='$code' versionName='$name'" apk-badging.txt
+          grep -F "package: name='org.tehrantransit.tehran_transit${PREVIEW_SUFFIX:-}' versionCode='$code' versionName='$name'" apk-badging.txt
           "$tools/apksigner" verify --print-certs "$apk" > apk-signing.txt
           if [ "$PUBLISH" = 'true' ]; then
             actual="$(sed -En 's/^(Signer #[0-9]+|V[0-9]+ Signer:) certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' apk-signing.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
@@ -137,6 +145,16 @@ jobs:
           else
             echo "::notice::First stable APK. Only the pinned certificate is available for verification."
           fi
+      - uses: actions/upload-artifact@v4
+        if: env.PREVIEW_SUFFIX == '.preview12' && !inputs.publish
+        with:
+          name: raha-tehran-isolated-preview-12
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            apk-badging.txt
+            apk-signing.txt
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.publish }}
         with:

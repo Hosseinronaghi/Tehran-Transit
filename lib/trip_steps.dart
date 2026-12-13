@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+
+import 'persian_digits.dart';
+import 'route_engine.dart';
+import 'timetable.dart';
+
+/// A leg is a single ride or a schematic walking transfer.
+class TripSteps extends StatelessWidget {
+  const TripSteps({
+    super.key,
+    required this.plan,
+    required this.services,
+    required this.onFocus,
+    required this.colorFor,
+  });
+  final TransitPlan plan;
+  final Map<String, TransitService> services;
+  final ValueChanged<TransitLeg> onFocus;
+  final Color Function(String) colorFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      elevation: 0,
+      color: colors.surfaceContainerLow,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'مسیر پیشنهادی',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                if (plan.legs.any((l) => l.service != 'walk'))
+                  Text(
+                    plan.transfers == 0
+                        ? 'بدون تعویض خط'
+                        : '${persianDigits(plan.transfers)} تعویض خط',
+                  ),
+                if (plan.walkingMeters > 0)
+                  Text(
+                    'پیاده حدود ${persianDigits(plan.walkingMeters.round())} متر هوایی',
+                  ),
+              ],
+            ),
+            const Divider(height: 24),
+            for (final (index, leg) in plan.legs.indexed)
+              _step(context, index, leg),
+            Text(
+              'مسیر شماتیک است. خط نقطه‌چین فاصلهٔ هوایی بخش پیاده را نشان می‌دهد. مسیر واقعی پیاده و زمان رسیدن تأیید نشده‌اند.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _step(BuildContext context, int index, TransitLeg leg) {
+    final walking = leg.service == 'walk';
+    final service = services[leg.service];
+    final color = walking
+        ? Theme.of(context).colorScheme.onSurfaceVariant
+        : colorFor(service?.mode ?? 'route');
+    final name = walking
+        ? 'پیاده · حدود ${persianDigits(leg.meters.round())} متر'
+        : [
+            service?.label ?? persianDigits(leg.service),
+            if (leg.direction != null) timetableDirection(leg.direction!),
+          ].join(' · ');
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => onFocus(leg),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: color,
+              foregroundColor:
+                  ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+                  ? Colors.white
+                  : Colors.black,
+              child: walking
+                  ? const Icon(Icons.directions_walk, size: 20)
+                  : Text(persianDigits(index + 1)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text('از ${leg.stops.first.name} تا ${leg.stops.last.name}'),
+                  if (!walking)
+                    Text(
+                      '${persianDigits(leg.stops.length - 1)} ایستگاه تا پیاده شدن',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.map_outlined,
+              semanticLabel: 'نمایش این بخش روی نقشه',
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

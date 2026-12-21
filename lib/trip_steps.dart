@@ -52,7 +52,7 @@ class TripSteps extends StatelessWidget {
                   ),
                 if (plan.walkingMeters > 0)
                   Text(
-                    'پیاده حدود ${persianDigits(plan.walkingMeters.round())} متر هوایی',
+                    'پیاده حدود ${persianDigits(plan.walkingMeters.round())} متر${plan.legs.where((l) => l.service == 'walk').every((l) => l.geometry.isEmpty) ? ' هوایی' : ''}',
                   ),
               ],
             ),
@@ -60,7 +60,7 @@ class TripSteps extends StatelessWidget {
             for (final (index, leg) in plan.legs.indexed)
               _step(context, index, leg),
             Text(
-              'مسیر شماتیک است. خط نقطه‌چین فاصلهٔ هوایی بخش پیاده را نشان می‌دهد. مسیر واقعی پیاده و زمان رسیدن تأیید نشده‌اند.',
+              'هندسهٔ خیابان‌ها تخمینی است. نقطه‌چین برای پیاده‌روی یا بخش فاقد مسیر کامل است. مسیر مترو شماتیک است. © OpenStreetMap contributors',
               style: theme.textTheme.bodySmall,
             ),
           ],

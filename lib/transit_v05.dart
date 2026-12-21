@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show compute;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,6 +27,11 @@ import 'timetable.dart';
 import 'timetable_page.dart';
 import 'trip_steps.dart';
 import 'transit_controls.dart';
+
+List<List> parsePlaces(String text) => [
+  for (final row in jsonDecode(text))
+    [...row as List, normalizeTransitSearch(row[0])],
+];
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -166,6 +174,392 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   bool savedOnly = false, nearbyOnly = false, editingEndpoint = false;
   static const savedKey = 'raha_saved_stops_v1';
 
+  List<TransitPlan> choices = [];
+  List<List> places = [];
+  final metroEntries = <TransitStop>[];
+  final entrances = <String, String>{};
+  final shortcuts = <String, TransitStop>{};
+  final recent = <TransitStop>[];
+  final guide = RideGuide();
+  bool guiding = false;
+
+  TransitStop _pin(LatLng p, [String title = 'نقطه روی نقشه']) =>
+      TransitStop('pin:${p.latitude},${p.longitude}', title, 'pin', p);
+
+  TransitStop read(List v) => _pin(
+    LatLng((v[1] as num).toDouble(), (v[2] as num).toDouble()),
+    v[0] as String,
+  );
+  Future<void> _startMap() async {
+    await offlineMap.initialize();
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'map_pack_imported_2026_Q4_r3';
+    if (mounted && !offlineMap.installed && prefs.getBool(key) != true) {
+      try {
+        final data = await rootBundle.load('assets/data/map.pack');
+        if (mounted &&
+            data.lengthInBytes == MapRelease.bundled.bytes &&
+            !offlineMap.installed &&
+            !offlineMap.busy) {
+          await offlineMap.importMap(
+            Stream.value(
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            ),
+          );
+          if (offlineMap.installed) await prefs.setBool(key, true);
+        }
+      } on FlutterError {
+        /* Lite package. */
+      }
+    }
+    if (mounted) await offlineMap.checkWhenDue();
+  }
+
+  Future<void> _loadPlaces() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    try {
+      final saved = jsonDecode(prefs.getString('my_places_v1') ?? '{}') as Map;
+      for (final e in saved.entries) {
+        if (e.key == 'recent') {
+          for (final v in e.value) {
+            recent.add(
+              v.length > 3
+                  ? TransitStop(v[3], v[0], v[4], read(v).point)
+                  : read(v),
+            );
+          }
+        } else {
+          shortcuts[e.key] = read(e.value);
+        }
+      }
+    } catch (_) {
+      shortcuts.clear();
+      recent.clear();
+    }
+    setState(() {});
+    try {
+      final rows = await compute(
+        parsePlaces,
+        await rootBundle.loadString('assets/data/streets.gz.json'),
+      );
+      if (!mounted) return;
+      places = rows;
+      for (final row in rows) {
+        if (row.length == 5) {
+          final pin = read(row);
+          entrances[pin.id] = row[3];
+          metroEntries.add(pin);
+        }
+      }
+      setState(() {
+        stationSearchKey = null;
+      });
+    } catch (_) {
+      /* A missing optional index must not block station search. */
+    }
+  }
+
+  Future<void> _savePlaces() async {
+    List encode(TransitStop p) => [
+      p.name,
+      p.point.latitude,
+      p.point.longitude,
+      p.id,
+      p.mode,
+    ];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'my_places_v1',
+      jsonEncode({
+        for (final e in shortcuts.entries) e.key: encode(e.value),
+        'recent': recent.map(encode).toList(),
+      }),
+    );
+  }
+
+  void _pointMenu(TransitStop pin) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(pin.name),
+                subtitle: Text(
+                  '${pin.point.latitude.toStringAsFixed(5)}, ${pin.point.longitude.toStringAsFixed(5)}',
+                  textDirection: TextDirection.ltr,
+                ),
+              ),
+              for (final t in ['origin', 'destination'])
+                ListTile(
+                  leading: Icon(
+                    t == 'origin' ? Icons.trip_origin : Icons.flag_outlined,
+                  ),
+                  title: Text(
+                    t == 'origin' ? 'حرکت از اینجا' : 'مسیریابی به اینجا',
+                  ),
+                  onTap: () => _fromSheet(ctx, pin, t),
+                ),
+              for (final label in ['خانه', 'محل کار', 'علاقه‌مندی'])
+                ListTile(
+                  leading: Icon(
+                    label == 'خانه'
+                        ? Icons.home_outlined
+                        : label == 'محل کار'
+                        ? Icons.work_outline
+                        : Icons.star_outline,
+                  ),
+                  title: Text('ذخیره به عنوان $label'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final key = label == 'علاقه‌مندی'
+                        ? '★ ${pin.name} · ${shortcuts.length + 1}'
+                        : label;
+                    if (shortcuts.containsKey(key)) {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text('جایگزینی $key؟'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(c, false),
+                              child: const Text('لغو'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(c, true),
+                              child: const Text('جایگزین'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true || !mounted) return;
+                    }
+                    setState(() {
+                      shortcuts[key] = _pin(pin.point, key);
+                    });
+                    await _savePlaces();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickPlaces() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      spacing: 8,
+      children: [
+        ActionChip(
+          avatar: const Icon(Icons.my_location),
+          label: const Text('موقعیت من'),
+          onPressed: locating
+              ? null
+              : () async {
+                  final target = routeTarget;
+                  await _locate();
+                  if (!mounted ||
+                      panel != 'route' ||
+                      routeTarget != target ||
+                      myPosition == null ||
+                      !locationEnabled)
+                    return;
+                  if (DateTime.now()
+                              .difference(myPosition!.timestamp)
+                              .inSeconds
+                              .abs() >
+                          60 ||
+                      myPosition!.accuracy > 100) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'دقت موقعیت کافی نیست. روی نقشه نگه دارید.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  await _pickStop(_pin(myLocation!, 'موقعیت من'));
+                },
+        ),
+        ActionChip(
+          avatar: const Icon(Icons.pin_drop_outlined),
+          label: const Text('مرکز نقشه'),
+          onPressed: () => _pointMenu(_pin(map.camera.center)),
+        ),
+        for (final e in shortcuts.entries)
+          InputChip(
+            label: Text(e.key),
+            onPressed: () => _pickStop(e.value),
+            onDeleted: () {
+              setState(() {
+                shortcuts.remove(e.key);
+              });
+              _savePlaces();
+            },
+          ),
+        if (recent.isNotEmpty)
+          ActionChip(
+            label: const Text('اخیر'),
+            avatar: const Icon(Icons.history),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (ctx) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final item in recent)
+                      ListTile(
+                        title: Text(item.name),
+                        subtitle: Text(
+                          '${item.point.latitude}, ${item.point.longitude}',
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _pickStop(network!.stops[item.id] ?? item);
+                        },
+                      ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        setState(recent.clear);
+                        _savePlaces();
+                      },
+                      child: const Text('پاک کردن تاریخچه'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+  Widget _access(TransitStop station) {
+    final near =
+        metroEntries
+            .where((p) => distance(station.point, p.point) < 350)
+            .toList()
+          ..sort(
+            (a, b) => distance(
+              station.point,
+              a.point,
+            ).compareTo(distance(station.point, b.point)),
+          );
+    return ExpansionTile(
+      title: const Text('ورودی‌های نزدیک و دسترسی'),
+      subtitle: const Text(
+        'نزدیکی مکانی به‌تنهایی اتصال به ایستگاه را تأیید نمی‌کند.',
+      ),
+      children: [
+        if (near.isEmpty) const Text('اطلاعات ورودی ثبت نشده است.'),
+        for (final p in near.take(6))
+          ListTile(
+            leading: const Icon(Icons.accessible),
+            title: Text(
+              '${p.name} · ${persianDigits(distance(station.point, p.point).round())} متر هوایی',
+            ),
+            subtitle: Text(
+              'دسترسی با ویلچر · ${switch (entrances[p.id]) {
+                'yes' => 'دارد',
+                'no' => 'ندارد',
+                'limited' => 'محدود',
+                _ => 'نامشخص',
+              }}',
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              _fit([p.point]);
+              _pointMenu(p);
+            },
+          ),
+      ],
+    );
+  }
+
+  void _advance(Position fix) {
+    final plan = currentPlan;
+    if (!guiding || plan == null) return;
+    final alert = guide.update(
+      plan,
+      LatLng(fix.latitude, fix.longitude),
+      fix.accuracy,
+      DateTime.now().difference(fix.timestamp),
+    );
+    if (alert == null) return;
+    if (guide.done) guiding = false;
+    HapticFeedback.heavyImpact();
+    SystemSound.play(SystemSoundType.alert);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(alert)));
+  }
+
+  Widget _options(TransitPlan plan) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (choices.length > 1)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            spacing: 8,
+            children: [
+              for (final (i, p) in choices.indexed)
+                ChoiceChip(
+                  selected: p == plan,
+                  label: Text(
+                    'مسیر ${persianDigits(i + 1)} · ${persianDigits(p.transfers)} تعویض · ${persianDigits(p.walkingMeters.round())} متر پیاده',
+                  ),
+                  onSelected: (_) {
+                    setState(() {
+                      currentPlan = p;
+                      guiding = false;
+                    });
+                    _fit(p.stops.map((s) => s.point).toList());
+                  },
+                ),
+            ],
+          ),
+        ),
+      if (plan.stops.length > 1)
+        OutlinedButton.icon(
+          icon: Icon(
+            guiding ? Icons.stop_circle_outlined : Icons.navigation_outlined,
+          ),
+          label: Text(
+            guiding
+                ? 'بعدی · ${plan.stops[guide.next].name}  —  توقف'
+                : 'سفر همراه · فقط با صفحهٔ باز',
+          ),
+          onPressed: () async {
+            if (guiding) {
+              setState(() => guiding = false);
+              return;
+            }
+            await _locate();
+            if (!mounted ||
+                plan != currentPlan ||
+                myPosition == null ||
+                locationSubscription == null ||
+                panel != 'route')
+              return;
+            setState(() {
+              guide.reset();
+              guiding = true;
+              followingLocation = true;
+              _advance(myPosition!);
+            });
+          },
+        ),
+    ],
+  );
   void _reveal(double extent) {
     if (resultsScroll?.hasClients == true) resultsScroll!.jumpTo(0);
     if (sheet.isAttached) {
@@ -255,8 +649,9 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     offlineMap.addListener(_packChanged);
     widget.colors.addListener(_mapChanged);
     WidgetsBinding.instance.addObserver(this);
-    unawaited(offlineMap.checkWhenDue());
+    unawaited(_startMap());
     _load();
+    unawaited(_loadPlaces());
     unawaited(_loadLocationPreferences());
   }
 
@@ -291,6 +686,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       if (!enabled) {
         nearbyOnly = false;
         myPosition = null;
+        guiding = false;
       }
     });
     if (!enabled) return;
@@ -318,14 +714,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         Geolocator.getPositionStream(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 10,
+            distanceFilter: 18,
           ),
         ).listen(
           (position) {
             if (!mounted || showingSettings) return;
             if (myPosition?.timestamp.isAfter(position.timestamp) ?? false)
               return;
-            setState(() => myPosition = position);
+            setState(() {
+              myPosition = position;
+              _advance(position);
+            });
             if (followingLocation) {
               if (mapReady) {
                 _centerOnLocation();
@@ -338,6 +737,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
             if (!mounted) return;
             setState(() {
               myPosition = null;
+              guiding = false;
               nearbyOnly = false;
             });
             if (followingLocation) {
@@ -397,6 +797,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       if (!allowed) {
         setState(() {
           myPosition = null;
+          guiding = false;
           nearbyOnly = false;
         });
         await _stopLocationStream();
@@ -414,7 +815,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       );
       if (!isCurrent()) return;
       if (!(myPosition?.timestamp.isAfter(position.timestamp) ?? false)) {
-        setState(() => myPosition = position);
+        setState(() {
+          myPosition = position;
+          _advance(position);
+        });
       }
       if (mapReady) {
         if (sheetExtent > .65) _reveal(.42);
@@ -595,6 +999,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   String _modeName(String mode) {
     switch (mode) {
+      case 'pin':
+        return 'نشانی';
       case 'metro':
         return 'مترو';
       case 'brt':
@@ -606,6 +1012,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   IconData _modeIcon(String mode) {
     switch (mode) {
+      case 'pin':
+        return Icons.place_outlined;
       case 'metro':
         return Icons.subway_rounded;
       case 'brt':
@@ -642,6 +1050,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     _reveal(value == 'route' ? .66 : .48);
     setState(() {
       panel = value;
+      if (value != 'route') guiding = false;
       editingEndpoint = false;
       if (value != 'lines') {
         selectedService = null;
@@ -666,7 +1075,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   List<TransitStop> _matchingStops() {
     final graph = network!;
     final term = normalizeTransitSearch(query.text);
-    final key = (category, term);
+    final key = (panel + category, term);
     if (stationSearchKey == key) return stationSearchResults;
     final numeric = int.tryParse(term) != null;
     final ranked = <(TransitStop, int)>[];
@@ -681,6 +1090,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           stop.lines.any((line) => line.split(':').last == term))
         rank = 2;
       if (rank < 3) ranked.add((stop, rank));
+    }
+    if (panel == 'route' && category == 'all' && term.length >= 2) {
+      var found = 0;
+      for (final row in places) {
+        final name = row.last as String;
+        final rank = _searchRank(name, term);
+        if (rank < 3) {
+          ranked.add((read(row), rank));
+          if (++found == 150) break;
+        }
+      }
     }
     if (term.isNotEmpty)
       ranked.sort((a, b) {
@@ -825,20 +1245,31 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       planFailed = false;
       currentPlan = null;
     });
+    guiding = false;
+    List<TransitPlan> routesFound = [];
     TransitPlan? result;
     var failed = false;
     try {
-      result = await network!.planInBackground(
-        origin!.id,
-        destination!.id,
-        preference: preference,
+      routesFound = await alternatives(
+        network!,
+        origin!,
+        destination!,
+        preference,
       );
+      result = routesFound.firstOrNull;
     } catch (_) {
       failed = true;
     }
     if (!mounted || ticket != requestPlan) return;
     setState(() {
+      choices = routesFound;
       currentPlan = result;
+      if (result != null && destination!.name != 'موقعیت من') {
+        recent.removeWhere((e) => e.point == destination!.point);
+        recent.insert(0, destination!);
+        if (recent.length > 10) recent.removeLast();
+        unawaited(_savePlaces());
+      }
       planFailed = failed;
       planning = false;
     });
@@ -852,10 +1283,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   void _fromSheet(BuildContext ctx, TransitStop stop, String target) {
     Navigator.pop(ctx);
-    requestPlan++;
     _changePanel('route');
     setState(() {
-      origin = destination = null;
       routeTarget = target;
     });
     unawaited(_pickStop(stop));
@@ -882,6 +1311,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   }
 
   Future<void> _stationDetails(TransitStop stop) async {
+    if (stop.mode == 'pin') {
+      _pointMenu(stop);
+      return;
+    }
     final nearby = network?.nearby(stop, radius: 400).take(6).toList() ?? [];
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -998,6 +1431,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       );
                     }).toList(),
                   ),
+                if (stop.mode == 'metro') _access(stop),
                 if (stop.mode != 'metro') ...[
                   const SizedBox(height: 16),
                   OutlinedButton.icon(
@@ -1081,6 +1515,16 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   }
 
   Widget _stationTile(TransitStop stop) {
+    if (stop.mode == 'pin')
+      return ListTile(
+        leading: const Icon(Icons.place_outlined),
+        title: Text(stop.name),
+        subtitle: Text(
+          'نشانی · ${stop.point.latitude}, ${stop.point.longitude}',
+        ),
+        onTap: () => _pickStop(stop),
+        onLongPress: () => _pointMenu(stop),
+      );
     final color = _modeColor(stop.mode);
     final point = myLocation;
     final meterLabel = point == null
@@ -1391,6 +1835,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       requestPlan++;
       _reveal(.65);
       setState(() {
+        guiding = false;
+        choices = [];
         origin = destination = selectedStop = null;
         currentPlan = null;
         planning = planFailed = editingEndpoint = false;
@@ -1467,6 +1913,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 if (panel == 'route') ...[
                   const SizedBox(height: 12),
                   _journey(),
+                  if (!hasTrip) _quickPlaces(),
+                  if (hasTrip && currentPlan != null) _options(currentPlan!),
                   if (editingEndpoint && origin != null && destination != null)
                     TextButton(
                       onPressed: () => setState(() {
@@ -1563,8 +2011,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       prefixIcon: const Icon(Icons.search_rounded),
                       hintText: panel == 'route'
                           ? (routeTarget == 'origin'
-                                ? 'جستجوی ایستگاه مبدأ'
-                                : 'جستجوی ایستگاه مقصد')
+                                ? 'مبدأ، ایستگاه یا خیابان'
+                                : 'مقصد، ایستگاه یا خیابان')
                           : panel == 'lines'
                           ? 'شمارهٔ خط یا نام پایانه'
                           : 'نام ایستگاه، شناسه یا شمارهٔ خط',
@@ -1839,6 +2287,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   initialZoom: 12,
                   minZoom: 8,
                   maxZoom: 19,
+                  onLongPress: (_, p) => _pointMenu(_pin(p)),
                   onTap: (_, point) {
                     FocusManager.instance.primaryFocus?.unfocus();
                     _reveal(sheetExtent > .28 ? .18 : .42);
@@ -1934,14 +2383,19 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       if (trip != null)
                         for (final leg in trip.legs)
                           Polyline(
-                            points: leg.stops.map((s) => s.point).toList(),
+                            points: leg.geometry.isNotEmpty
+                                ? leg.geometry
+                                : leg.stops.map((s) => s.point).toList(),
                             color: leg.service == 'walk'
                                 ? widget.colors.forPart('route')
                                 : _lineColor(graph.services[leg.service]!),
                             strokeWidth: leg.service == 'walk' ? 4 : 6,
                             borderStrokeWidth: 1.6,
                             borderColor: Colors.white,
-                            pattern: leg.service == 'walk'
+                            pattern:
+                                leg.service == 'walk' ||
+                                    (leg.hasGap &&
+                                        !leg.service.startsWith('metro:'))
                                 ? const StrokePattern.dotted()
                                 : const StrokePattern.solid(),
                           ),

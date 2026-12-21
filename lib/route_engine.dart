@@ -1,10 +1,16 @@
+import 'dart:typed_data';
 import 'dart:math' as math;
+import 'dart:io';
+
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:latlong2/latlong.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'persian_digits.dart';
+
+part 'streets.dart';
 
 enum TripPreference { balanced, fewerTransfers, lessWalking }
 
@@ -83,12 +89,16 @@ class TransitLeg {
   final List<TransitStop> stops;
   final double meters;
   final String? direction, terminus;
+  final List<LatLng> geometry;
+  final bool hasGap;
   const TransitLeg(
     this.service,
     this.stops,
     this.meters, {
     this.direction,
     this.terminus,
+    this.geometry = const [],
+    this.hasGap = true,
   });
 }
 
@@ -196,11 +206,12 @@ class TransitNetwork {
     String service, {
     bool both = false,
     String? ride,
+    double maxWalk = 600,
   }) {
     final a = stops[from], b = stops[to];
     if (a == null || b == null || from == to) return;
     final meters = distance.as(LengthUnit.Meter, a.point, b.point);
-    if (!meters.isFinite || (service == 'walk' && meters > 600)) return;
+    if (!meters.isFinite || (service == 'walk' && meters > maxWalk)) return;
     final factor = service == 'walk'
         ? 3.2
         : service.startsWith('metro:')
@@ -478,6 +489,7 @@ class TransitNetwork {
     String from,
     String to, {
     TripPreference preference = TripPreference.balanced,
+    String? avoid,
   }) {
     if (!stops.containsKey(from) || !stops.containsKey(to)) return null;
     if (from == to) return TransitPlan([stops[from]!], [], 0, 0, 0);
@@ -501,6 +513,7 @@ class TransitNetwork {
         break;
       }
       for (final edge in edges[station] ?? const <TransitLink>[]) {
+        if (edge.service == avoid) continue;
         final nextRide = edge.service == 'walk' ? previousService : edge.ride;
         final transferCost =
             previousService.isNotEmpty && previousService != nextRide

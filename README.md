@@ -90,3 +90,17 @@
 
 ## فونت و مجوز
 فونت Vazir Regular/Bold با مجوز SIL Open Font License 1.1 از مخزن [Amirhv/vazir-font](https://github.com/Amirhv/vazir-font) در برنامه استفاده می‌شود؛ متن مجوز در `assets/fonts/OFL.txt` قرار دارد.
+
+### Offline street data · 0.8.0
+
+The street graph and address index in assets/data/streets.gz and streets.gz.json
+are derived from © OpenStreetMap contributors (ODbL 1.0),
+https://www.openstreetmap.org/copyright via Geofabrik Iran, snapshot 2026-12-20.
+These derivative databases are distributed under ODbL 1.0.
+Rebuild both using scripts/build_streets.py. Shapes estimate plausible roads
+between stops. They do not encode official bus tracks, all turn restrictions,
+platform connections or wheelchair-safe directions. The guide only runs in
+the foreground. Long press to select an endpoint or save a place.
+For a full offline APK, replace assets/data/map.pack locally with the trusted
+2026-Q4-r3 MBTiles before building. Keep the placeholder for a smaller build.
+The app validates the map digest before activation.

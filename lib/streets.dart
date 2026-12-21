@@ -14,7 +14,19 @@ class StreetGraph {
     return math.sqrt(x * x + y * y);
   }
 
-  int snap(LatLng p, int mask) {
+  // Boarding requires an outgoing edge. Alighting needs an incoming one,
+  // including on one-way streets ending at an otherwise pedestrian node.
+  late final Uint8List incoming = _indexDestinations();
+  Uint8List _indexDestinations() {
+    final flags = Uint8List(count);
+    for (var k = offset(0); k < offset(count); k++) {
+      final edge = data[k];
+      flags[edge >> 2] |= edge & 3;
+    }
+    return flags;
+  }
+
+  int snap(LatLng p, int mask, {bool destination = false}) {
     final y = p.latitude * 1e5, x = p.longitude * 1e5;
     var low = 0, high = count;
     while (low < high) {
@@ -30,6 +42,13 @@ class StreetGraph {
       final dx = (lon(i) - x) * .903, dy = (lat(i) - y) * 1.111;
       final d = dx * dx + dy * dy;
       if (d >= best) continue;
+      if (destination) {
+        if (incoming[i] & mask != 0) {
+          found = i;
+          best = d;
+        }
+        continue;
+      }
       for (var k = offset(i); k < offset(i + 1); k++) {
         if (data[k] & mask != 0) {
           found = i;
@@ -42,7 +61,7 @@ class StreetGraph {
   }
 
   List<LatLng>? path(LatLng a, LatLng b, int mask) {
-    final start = snap(a, mask), end = snap(b, mask);
+    final start = snap(a, mask), end = snap(b, mask, destination: true);
     if (start < 0 || end < 0 || start == end) return null;
     final limit = meters(start, end) * (mask == 1 ? 2.8 : 4) + 250;
     final costs = {start: 0.0}, prev = <int, int>{};

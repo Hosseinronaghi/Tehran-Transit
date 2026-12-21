@@ -336,6 +336,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           },
           onError: (Object error) {
             if (!mounted) return;
+            setState(() {
+              myPosition = null;
+              nearbyOnly = false;
+            });
             if (followingLocation) {
               setState(() => followingLocation = false);
               ScaffoldMessenger.of(context).showSnackBar(
@@ -388,7 +392,16 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     }
 
     try {
-      if (!await canLocate() || !isCurrent()) return;
+      final allowed = await canLocate();
+      if (!isCurrent()) return;
+      if (!allowed) {
+        setState(() {
+          myPosition = null;
+          nearbyOnly = false;
+        });
+        await _stopLocationStream();
+        return;
+      }
       if (!freshFix) {
         _startLocationStream();
         return;
@@ -732,6 +745,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       panel = 'lines';
       query.clear();
       selectedStop = null;
+      nearbyOnly = savedOnly = editingEndpoint = false;
       selectedService = service;
       direction = dir;
       if (service.mode == 'metro') metro = true;
@@ -773,8 +787,8 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       if (stop.inMode('brt')) brt = true;
       if (stop.inMode('bus')) bus = true;
       selectedStop = stop;
-      if (routing) selectedService = null;
       if (routing) {
+        selectedService = null;
         editingEndpoint = false;
         if (routeTarget == 'origin') {
           origin = stop;
@@ -806,6 +820,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     if (origin == null || destination == null) return;
     final ticket = ++requestPlan;
     setState(() {
+      followingLocation = false;
       planning = true;
       planFailed = false;
       currentPlan = null;
@@ -828,7 +843,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       planning = false;
     });
     if (panel != 'route' || editingEndpoint) return;
-    _reveal(.56);
+    _reveal(mapReady && map.camera.nonRotatedSize.y < 400 ? .31 : .51);
     _fit(
       result?.stops.map((s) => s.point).toList() ??
           [origin!.point, destination!.point],
@@ -837,6 +852,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
 
   void _fromSheet(BuildContext ctx, TransitStop stop, String target) {
     Navigator.pop(ctx);
+    requestPlan++;
     _changePanel('route');
     setState(() {
       origin = destination = null;
@@ -856,8 +872,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
           line.mode == 'metro' ||
           !stop.lines.contains(row.service) ||
           (row.direction != 'unknown' &&
-              !(graph.directions[line.routeId]?.contains(row.direction) ??
-                  false))) {
+              !graph.directionsAt(row.stop, line).contains(row.direction))) {
         throw const FormatException(
           'شناسهٔ ایستگاه، خط یا جهت در دادهٔ فعلی معتبر نیست.',
         );
@@ -993,7 +1008,17 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                         builder: (_) => TimetablePage(
                           store: timetable,
                           stop: stop,
-                          directions: network!.directions,
+                          directions: {
+                            for (final svc
+                                in stop.lines
+                                    .map((id) => network!.services[id])
+                                    .whereType<TransitService>())
+                              if (svc.routeId != null)
+                                svc.routeId!: network!.directionsAt(
+                                  stop.id,
+                                  svc,
+                                ),
+                          },
                           lines: stop.lines
                               .map((line) => network!.services[line])
                               .whereType<TransitService>()
@@ -1030,7 +1055,14 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ),
                     onTap: () {
                       Navigator.pop(ctx);
-                      _pickStop(near);
+                      if (panel == 'route') {
+                        _stationDetails(near);
+                      } else {
+                        if (selectedService != null &&
+                            !selectedIds.contains(near.id))
+                          _clearLine();
+                        _pickStop(near);
+                      }
                     },
                   );
                 }),
@@ -1582,7 +1614,21 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                                 return;
                               }
                               final active = panel;
-                              if (value && myLocation == null) await _locate();
+                              if (value &&
+                                  (myPosition == null ||
+                                      DateTime.now()
+                                              .difference(myPosition!.timestamp)
+                                              .abs() >
+                                          const Duration(minutes: 2))) {
+                                await _locate();
+                                if (!mounted ||
+                                    myPosition == null ||
+                                    DateTime.now()
+                                            .difference(myPosition!.timestamp)
+                                            .abs() >
+                                        const Duration(minutes: 2))
+                                  return;
+                              }
                               if (!mounted ||
                                   active != panel ||
                                   (value && myLocation == null))
@@ -1951,10 +1997,15 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                           point: origin!.point,
                           width: 38,
                           height: 38,
-                          child: const Icon(
-                            Icons.trip_origin,
-                            size: 30,
-                            color: Color(0xff145acc),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            tooltip: 'مبدأ · ${origin!.name}',
+                            onPressed: () => _stationDetails(origin!),
+                            icon: const Icon(
+                              Icons.trip_origin,
+                              size: 30,
+                              color: Color(0xff145acc),
+                            ),
                           ),
                         ),
                       if (panel == 'route' && destination != null)
@@ -1962,10 +2013,15 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                           point: destination!.point,
                           width: 38,
                           height: 38,
-                          child: const Icon(
-                            Icons.location_on,
-                            size: 32,
-                            color: Color(0xffd53b6b),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            tooltip: 'مقصد · ${destination!.name}',
+                            onPressed: () => _stationDetails(destination!),
+                            icon: const Icon(
+                              Icons.location_on,
+                              size: 32,
+                              color: Color(0xffd53b6b),
+                            ),
                           ),
                         ),
                     ],
@@ -2071,45 +2127,61 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       color: Theme.of(context).colorScheme.surface,
                       elevation: 2,
                       shape: const CircleBorder(),
-                      child: PopupMenuButton<String>(
-                        tooltip: 'لایه‌های نقشه',
-                        icon: const Icon(Icons.layers_outlined),
-                        onSelected: (key) => setState(() {
-                          switch (key) {
-                            case 'metro':
-                              metro = !metro;
-                            case 'brt':
-                              brt = !brt;
-                            case 'bus':
-                              bus = !bus;
-                            case 'lines':
-                              showLines = !showLines;
-                          }
-                        }),
-                        itemBuilder: (_) => [
-                          CheckedPopupMenuItem(
-                            value: 'metro',
-                            checked: metro,
-                            child: const Text('مترو'),
-                          ),
-                          CheckedPopupMenuItem(
-                            value: 'brt',
-                            checked: brt,
-                            child: const Text('تندرو'),
-                          ),
-                          CheckedPopupMenuItem(
-                            value: 'bus',
-                            checked: bus,
-                            child: const Text('اتوبوس'),
-                          ),
-                          CheckedPopupMenuItem(
-                            value: 'lines',
-                            enabled: trip == null && selectedService == null,
-                            checked: showLines,
-                            child: const Text('خطوط مترو و تندرو'),
-                          ),
-                        ],
-                      ),
+                      child: (trip != null || selectedService != null)
+                          ? IconButton(
+                              tooltip: 'نمایش کل مسیر',
+                              icon: const Icon(Icons.zoom_out_map_rounded),
+                              onPressed: () {
+                                setState(() => followingLocation = false);
+                                _reveal(.28);
+                                _fit(
+                                  (trip?.stops ??
+                                          selectedPaths
+                                              .expand((path) => path)
+                                              .toList())
+                                      .map((s) => s.point)
+                                      .toList(),
+                                );
+                              },
+                            )
+                          : PopupMenuButton<String>(
+                              tooltip: 'لایه‌های نقشه',
+                              icon: const Icon(Icons.layers_outlined),
+                              onSelected: (key) => setState(() {
+                                switch (key) {
+                                  case 'metro':
+                                    metro = !metro;
+                                  case 'brt':
+                                    brt = !brt;
+                                  case 'bus':
+                                    bus = !bus;
+                                  case 'lines':
+                                    showLines = !showLines;
+                                }
+                              }),
+                              itemBuilder: (_) => [
+                                CheckedPopupMenuItem(
+                                  value: 'metro',
+                                  checked: metro,
+                                  child: const Text('مترو'),
+                                ),
+                                CheckedPopupMenuItem(
+                                  value: 'brt',
+                                  checked: brt,
+                                  child: const Text('تندرو'),
+                                ),
+                                CheckedPopupMenuItem(
+                                  value: 'bus',
+                                  checked: bus,
+                                  child: const Text('اتوبوس'),
+                                ),
+                                CheckedPopupMenuItem(
+                                  value: 'lines',
+                                  checked: showLines,
+                                  child: const Text('خطوط مترو و تندرو'),
+                                ),
+                              ],
+                            ),
                     ),
                   ],
                 ),

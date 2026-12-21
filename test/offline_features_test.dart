@@ -31,6 +31,18 @@ void main() {
     await scratch.delete(recursive: true);
   });
 
+  test('an obsolete cached map cannot replace the pinned release', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'raha_map_manifest',
+      jsonEncode({...MapRelease.bundled.toJson(), 'edition': '2025-Q1-r1'}),
+    );
+    final maps = OfflineMapController();
+    await maps.initialize();
+    expect(maps.downloadRelease.edition, MapRelease.bundled.edition);
+    expect(maps.availableRelease, isNull);
+    maps.dispose();
+  });
   test('map cadence, HTTPS and resumed response validation', () {
     expect(mapCheckInterval('weekly')!.inDays, 7);
     expect(mapCheckInterval('monthly')!.inDays, 30);
@@ -210,6 +222,10 @@ void main() {
       expect(graph.paths('metro:6').length, 4);
       expect(graph.paths('metro:1').length, 3);
       expect(graph.paths('brt:101', 'inbound').first.first, 'bus:2953');
+      final line = graph.services['brt:101']!;
+      expect(graph.directionsAt('bus:2953', line), {'inbound'});
+      expect(graph.directionsAt('bus:2942', line), {'outbound'});
+      expect(graph.directionsAt('bus:0', line), isEmpty);
       expect(graph.directions[161], {'outbound'});
       expect(
         graph.stops.values

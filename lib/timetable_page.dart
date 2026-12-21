@@ -273,7 +273,9 @@ class _TimetableEditorState extends State<_TimetableEditor> {
             if (value != null)
               setState(() {
                 line = value;
-                if (!validDirections.contains(direction)) direction = 'unknown';
+                direction = validDirections.length == 2
+                    ? validDirections.last
+                    : 'unknown';
               });
           },
         ),

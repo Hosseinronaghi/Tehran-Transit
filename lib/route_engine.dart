@@ -159,6 +159,10 @@ class TransitNetwork {
   final serviceSearch = <String, String>{};
   List<List<String>> paths(String service, [String direction = 'outbound']) =>
       sections[(service, direction)] ?? const [];
+  Set<String> directionsAt(String stop, TransitService line) => {
+    for (final dir in directions[line.routeId] ?? const <String>{})
+      if (paths(line.id, dir).any((path) => path.contains(stop))) dir,
+  };
   final Map<String, String> rideDirections = {};
   final Map<String, String> stopSearch = {};
   static const _cell = 0.004;

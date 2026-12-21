@@ -166,7 +166,12 @@ class OfflineMapController extends ChangeNotifier {
       availableRelease != null &&
       availableRelease!.edition != installedEdition &&
       !availableRelease!.olderThan(installedEdition);
-  MapRelease get downloadRelease => availableRelease ?? bundledRelease;
+  MapRelease get downloadRelease {
+    final candidate = availableRelease;
+    if (candidate == null || candidate.olderThan(bundledRelease.edition))
+      return bundledRelease;
+    return candidate;
+  }
 
   MbTilesTileProvider openProvider() =>
       MbTilesTileProvider.fromPath(path: installedFile!.path);
@@ -257,9 +262,11 @@ class OfflineMapController extends ChangeNotifier {
       final cached = prefs.getString('raha_map_manifest');
       if (cached != null) {
         try {
-          availableRelease = MapRelease.parse(
+          final parsed = MapRelease.parse(
             jsonDecode(cached) as Map<String, dynamic>,
           );
+          if (!parsed.olderThan(bundledRelease.edition))
+            availableRelease = parsed;
         } catch (_) {
           await prefs.remove('raha_map_manifest');
         }
@@ -467,16 +474,15 @@ class OfflineMapController extends ChangeNotifier {
           final release = await source(_checkClient!)
               .timeout(const Duration(seconds: 25));
           if (_disposed) return;
-          if (!release.olderThan(installedEdition) &&
-              !release.olderThan(availableRelease?.edition)) {
-            availableRelease = release;
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString(
-              'raha_map_manifest',
-              jsonEncode(release.toJson()),
-            );
-          }
+          if (release.olderThan(installedEdition) ||
+              release.olderThan(downloadRelease.edition))
+            continue;
           final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            'raha_map_manifest',
+            jsonEncode(release.toJson()),
+          );
+          availableRelease = release;
           await prefs.setInt(
             'raha_last_map_check',
             DateTime.now().millisecondsSinceEpoch,
@@ -507,6 +513,8 @@ class OfflineMapController extends ChangeNotifier {
     MapRelease release,
   ) async {
     _assertActive();
+    if (release.olderThan(installedEdition))
+      throw const FormatException('نسخهٔ نقشه از نسخهٔ نصب‌شده قدیمی‌تر است.');
     final length = await candidate.length();
     if (release.bytes != null && length != release.bytes)
       throw const FormatException('اندازهٔ بسته مطابقت ندارد.');

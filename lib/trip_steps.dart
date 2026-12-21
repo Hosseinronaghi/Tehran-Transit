@@ -12,11 +12,13 @@ class TripSteps extends StatelessWidget {
     required this.services,
     required this.onFocus,
     required this.colorFor,
+    this.lineColor,
   });
   final TransitPlan plan;
   final Map<String, TransitService> services;
   final ValueChanged<TransitLeg> onFocus;
   final Color Function(String) colorFor;
+  final Color Function(TransitService)? lineColor;
 
   @override
   Widget build(BuildContext context) {
@@ -72,6 +74,8 @@ class TripSteps extends StatelessWidget {
     final service = services[leg.service];
     final color = walking
         ? Theme.of(context).colorScheme.onSurfaceVariant
+        : service != null && lineColor != null
+        ? lineColor!(service)
         : colorFor(service?.mode ?? 'route');
     final name = walking
         ? 'پیاده · حدود ${persianDigits(leg.meters.round())} متر'
@@ -107,7 +111,29 @@ class TripSteps extends StatelessWidget {
                     name,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
+                  if (!walking && leg.terminus != null)
+                    Text(
+                      'به سمت ${leg.terminus}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   Text('از ${leg.stops.first.name} تا ${leg.stops.last.name}'),
+                  if (!walking && leg.stops.length > 2)
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        'توقف‌های بین راه',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      children: [
+                        for (final stop
+                            in leg.stops.skip(1).take(leg.stops.length - 2))
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text('•  ${stop.name}'),
+                          ),
+                      ],
+                    ),
                   if (!walking)
                     Text(
                       '${persianDigits(leg.stops.length - 1)} ایستگاه تا پیاده شدن',

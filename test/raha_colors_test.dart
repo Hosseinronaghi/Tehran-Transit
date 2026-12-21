@@ -17,7 +17,7 @@ void main() {
     expect(palette.forPart('metro'), const Color(0xff2563eb));
     expect(palette.forPart('brt'), const Color(0xffe05648));
     expect(palette.forPart('bus'), const Color(0xff12916f));
-    expect(palette.useSourceLineColors, isFalse);
+    expect(palette.useSourceLineColors, isTrue);
     palette.dispose();
   });
 
@@ -39,18 +39,21 @@ void main() {
     final afterReset = RahaColors();
     await afterReset.load();
     expect(afterReset.forPart('metro'), RahaColors.defaults['metro']);
-    expect(afterReset.useSourceLineColors, isFalse);
+    expect(afterReset.useSourceLineColors, isTrue);
     palette.dispose();
     restored.dispose();
     afterReset.dispose();
   });
 
-  test('unsupported color choices never override saved palette values', () async {
-    final palette = RahaColors();
-    await palette.load();
-    final original = palette.forPart('bus');
-    await palette.setColor('bus', const Color(0xff010203));
-    expect(palette.forPart('bus'), original);
-    palette.dispose();
-  });
+  test(
+    'unsupported color choices never override saved palette values',
+    () async {
+      final palette = RahaColors();
+      await palette.load();
+      final original = palette.forPart('bus');
+      await palette.setColor('bus', const Color(0xff010203));
+      expect(palette.forPart('bus'), original);
+      palette.dispose();
+    },
+  );
 }

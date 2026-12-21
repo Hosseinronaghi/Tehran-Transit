@@ -380,18 +380,6 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
             Card(
               child: Column(
                 children: [
-                  const ListTile(
-                    leading: Icon(Icons.font_download_outlined),
-                    title: Text('فونت برنامه'),
-                    subtitle: Text('وزیر (Vazir)'),
-                  ),
-                  const ListTile(
-                    leading: Icon(Icons.format_list_numbered_rtl),
-                    title: Text('اعداد خطوط'),
-                    subtitle: Text(
-                      'نمایش فارسی؛ جست‌وجو با ارقام فارسی یا انگلیسی',
-                    ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(
@@ -399,29 +387,24 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
                       children: [
                         const Text('حالت نمایش'),
                         const SizedBox(height: 9),
-                        SegmentedButton<ThemeMode>(
-                          segments: const [
-                            ButtonSegment(
-                              value: ThemeMode.system,
-                              label: Text('خودکار'),
-                              icon: Icon(Icons.brightness_auto_outlined),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.light,
-                              label: Text('روشن'),
-                              icon: Icon(Icons.light_mode_outlined),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.dark,
-                              label: Text('تاریک'),
-                              icon: Icon(Icons.dark_mode_outlined),
-                            ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final (mode, title) in const [
+                              (ThemeMode.system, 'خودکار'),
+                              (ThemeMode.light, 'روشن'),
+                              (ThemeMode.dark, 'تاریک'),
+                            ])
+                              ChoiceChip(
+                                label: Text(title),
+                                selected: selectedTheme == mode,
+                                onSelected: (_) {
+                                  setState(() => selectedTheme = mode);
+                                  widget.onThemeChanged(mode);
+                                },
+                              ),
                           ],
-                          selected: {selectedTheme},
-                          onSelectionChanged: (s) {
-                            setState(() => selectedTheme = s.first);
-                            widget.onThemeChanged(s.first);
-                          },
                         ),
                       ],
                     ),
@@ -462,7 +445,7 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
                 ],
               ),
             ),
-            _heading('نقشه کامل تهران بدون اینترنت'),
+            _heading('نقشهٔ آفلاین'),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -476,7 +459,7 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
                             ? Icons.offline_pin
                             : Icons.map_outlined,
                       ),
-                      title: const Text('بسته نقشه آفلاین تهران'),
+                      title: const Text('خیابان‌های تهران'),
                       subtitle: Text(status),
                     ),
                     if (offline.error != null)
@@ -706,7 +689,7 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
                         Text(
                           'اطلاعات مترو و BRT و اتوبوس از داده‌های '
                           'متن‌باز تهیه شده است. مسیرها شماتیک و '
-                          'زمان‌های سفر تقریبی‌اند. برای نمایش نقشه '
+                          'زمان‌بندی‌ها بر پایهٔ دادهٔ ثبت‌شده هستند. برای نمایش نقشه '
                           'خیابان‌های تهران بدون اینترنت، دانلود '
                           'اختیاری نقشه در تنظیمات را انتخاب کنید.',
                         ),

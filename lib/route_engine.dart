@@ -6,6 +6,43 @@ import 'package:sqflite/sqflite.dart';
 
 import 'persian_digits.dart';
 
+enum TripPreference { balanced, fewerTransfers, lessWalking }
+
+/// Trace every undirected edge once. A junction ends one section and starts
+/// the next. Never connect two components just because they share a line code.
+List<List<String>> railSections(Iterable<(String, String)> links) {
+  final neighbors = <String, Set<String>>{};
+  for (final (a, b) in links) {
+    if (a == b) continue;
+    (neighbors[a] ??= {}).add(b);
+    (neighbors[b] ??= {}).add(a);
+  }
+  final paths = <List<String>>[];
+  final seen = <(String, String)>{};
+  for (final root in [
+    ...neighbors.keys.where((s) => neighbors[s]!.length != 2),
+    ...neighbors.keys,
+  ]) {
+    for (final next in neighbors[root]!) {
+      if (seen.contains((root, next))) continue;
+      final path = [root];
+      var a = root, b = next;
+      while (seen.add((a, b))) {
+        seen.add((b, a));
+        path.add(b);
+        final options = neighbors[b]!;
+        if (options.length != 2 || b == root) break;
+        final onward = options.firstWhere((v) => v != a);
+        a = b;
+        b = onward;
+      }
+      paths.add(path);
+    }
+  }
+  paths.sort((a, b) => b.length.compareTo(a.length));
+  return paths;
+}
+
 class TransitStop {
   final String id, name, mode;
   final LatLng point;
@@ -45,8 +82,14 @@ class TransitLeg {
   final String service;
   final List<TransitStop> stops;
   final double meters;
-  final String? direction;
-  const TransitLeg(this.service, this.stops, this.meters, {this.direction});
+  final String? direction, terminus;
+  const TransitLeg(
+    this.service,
+    this.stops,
+    this.meters, {
+    this.direction,
+    this.terminus,
+  });
 }
 
 class TransitPlan {
@@ -111,6 +154,11 @@ class TransitNetwork {
   final Map<String, List<TransitLink>> edges = {};
   final Map<String, List<TransitStop>> _grid = {};
   final Map<int, Set<String>> directions = {};
+  final sections = <(String, String), List<List<String>>>{};
+  final termini = <String, String>{};
+  final serviceSearch = <String, String>{};
+  List<List<String>> paths(String service, [String direction = 'outbound']) =>
+      sections[(service, direction)] ?? const [];
   final Map<String, String> rideDirections = {};
   final Map<String, String> stopSearch = {};
   static const _cell = 0.004;
@@ -309,6 +357,7 @@ class TransitNetwork {
       );
     }
 
+    final rail = <String, List<(String, String)>>{};
     final metroByCoord = <String, String>{};
     final features = geo['features'] as List;
     for (final feature in features) {
@@ -349,11 +398,17 @@ class TransitNetwork {
             LatLng((b[1] as num).toDouble(), (b[0] as num).toDouble()),
           )];
       if (from != null && to != null) {
-        n.addLink(from, to, 'metro:' + props['ref'].toString(), both: true);
+        final service = 'metro:' + props['ref'].toString();
+        n.addLink(from, to, service, both: true);
+        (rail[service] ??= []).add((from, to));
       }
     }
 
+    for (final entry in rail.entries) {
+      n.sections[(entry.key, 'outbound')] = railSections(entry.value);
+    }
     Map<String, Object?>? previous;
+    List<String>? segment;
     for (final row in seq) {
       final id = 'bus:' + row['station_id'].toString();
       final code = row['route_code'].toString();
@@ -363,6 +418,19 @@ class TransitNetwork {
       final service = (isBrt(int.tryParse(code) ?? 0) ? 'brt:' : 'bus:') + code;
       final ride = service + ':' + row['route_variant_id'].toString();
       n.rideDirections[ride] = direction;
+      if (previous?['route_variant_id'] != row['route_variant_id'])
+        segment = null;
+      if (!n.stops.containsKey(id)) {
+        previous = null;
+        segment = null;
+        continue;
+      }
+      if (segment == null) {
+        segment = [];
+        (n.sections[(service, direction)] ??= []).add(segment);
+      }
+      segment.add(id);
+      n.termini[ride] = n.stops[id]!.name;
       n.stops[id]?.lines.add(service);
       if (previous != null &&
           previous['route_variant_id'] == row['route_variant_id']) {
@@ -375,19 +443,38 @@ class TransitNetwork {
       }
       previous = row;
     }
+    for (final service in n.services.values) {
+      final names = <String>{service.label};
+      for (final direction in ['outbound', 'inbound']) {
+        for (final path in n.paths(service.id, direction)) {
+          names.add(n.stops[path.first]!.name);
+          names.add(n.stops[path.last]!.name);
+        }
+      }
+      n.serviceSearch[service.id] = normalizeTransitSearch(names.join(' '));
+    }
     n.addWalkingTransfers();
     return n;
   }
 
-  Future<TransitPlan?> planInBackground(String from, String to) =>
-      compute(_plan, (this, from, to), debugLabel: 'transit-route');
+  Future<TransitPlan?> planInBackground(
+    String from,
+    String to, {
+    TripPreference preference = TripPreference.balanced,
+  }) =>
+      compute(_plan, (this, from, to, preference), debugLabel: 'transit-route');
 
-  static TransitPlan? _plan((TransitNetwork, String, String) input) =>
-      input.$1.plan(input.$2, input.$3);
+  static TransitPlan? _plan(
+    (TransitNetwork, String, String, TripPreference) input,
+  ) => input.$1.plan(input.$2, input.$3, preference: input.$4);
 
   /// Dijkstra over station and most recent ride, with transfer penalties.
   /// Not a claim about live travel times or actual walking directions.
-  TransitPlan? plan(String from, String to) {
+  TransitPlan? plan(
+    String from,
+    String to, {
+    TripPreference preference = TripPreference.balanced,
+  }) {
     if (!stops.containsKey(from) || !stops.containsKey(to)) return null;
     if (from == to) return TransitPlan([stops[from]!], [], 0, 0, 0);
     const sep = '\u001f';
@@ -413,10 +500,14 @@ class TransitNetwork {
         final nextRide = edge.service == 'walk' ? previousService : edge.ride;
         final transferCost =
             previousService.isNotEmpty && previousService != nextRide
-            ? 440.0
+            ? (preference == TripPreference.fewerTransfers ? 3200.0 : 440.0)
             : 0.0;
         final next = edge.to + sep + nextRide;
-        final score = entry.score + edge.score + transferCost;
+        final walkingPenalty =
+            preference == TripPreference.lessWalking && edge.service == 'walk'
+            ? edge.meters * 8.0
+            : 0.0;
+        final score = entry.score + edge.score + transferCost + walkingPenalty;
         if (score < (best[next] ?? double.infinity)) {
           best[next] = score;
           parent[next] = entry.key;
@@ -459,7 +550,13 @@ class TransitNetwork {
         lastRide = ride;
       }
       legs.add(
-        TransitLeg(service, legStops, meters, direction: rideDirections[ride]),
+        TransitLeg(
+          service,
+          legStops,
+          meters,
+          direction: rideDirections[ride],
+          terminus: termini[ride],
+        ),
       );
     }
     return TransitPlan(routeStops, legs, changes, walk, total);

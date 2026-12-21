@@ -180,6 +180,36 @@ void main() {
         final plan = await graph.planInBackground(a.id, b.id);
         expect(plan?.legs.single.service, service);
       }
+      var railLinks = 0, busStops = 0;
+      for (final entry in graph.sections.entries) {
+        final (line, direction) = entry.key;
+        for (final path in entry.value) {
+          if (line.startsWith('metro:')) {
+            railLinks += path.length - 1;
+          } else {
+            busStops += path.length;
+          }
+          for (var i = 1; i < path.length; i++) {
+            final edges = graph.edges[path[i - 1]]!;
+            expect(
+              edges.any(
+                (e) =>
+                    e.service == line &&
+                    e.to == path[i] &&
+                    (line.startsWith('metro:') ||
+                        graph.rideDirections[e.ride] == direction),
+              ),
+              isTrue,
+              reason: '$line $direction at $i',
+            );
+          }
+        }
+      }
+      expect(railLinks, 137);
+      expect(busStops, 9511);
+      expect(graph.paths('metro:6').length, 4);
+      expect(graph.paths('metro:1').length, 3);
+      expect(graph.paths('brt:101', 'inbound').first.first, 'bus:2953');
       expect(graph.directions[161], {'outbound'});
       expect(
         graph.stops.values

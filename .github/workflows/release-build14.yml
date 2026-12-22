@@ -1,0 +1,65 @@
+name: Publish verified Android build 14
+on:
+  push:
+    branches: ['release/0.8.0-build14']
+    paths: ['.github/workflows/release-build14.yml']
+permissions:
+  contents: write
+concurrency: release-android-14
+jobs:
+  publish:
+    if: github.repository == 'Hosseinronaghi/Tehran-Transit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.8.0+14
+      SOURCE: 0725795b96ce05c89f255997fffe72b54a7a7674
+    steps:
+      - name: Verify signed builds and publish both assets together
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)
+          fetch_parts(){
+            for id in "$@"; do
+              gh api "repos/$GH_REPO/git/blobs/$id" --jq .content | base64 -d
+            done
+          }
+          full='Raha-Tehran-0.8.0+14.apk'
+          lite='Raha-Tehran-0.8.0+14-Lite.apk'
+          fetch_parts 94ab8a56a4b8342e670799df28a6a3c61517220d a9dc0c17e04c2a55e902af0123019473c185605e 1dad1029b115eda3af14114166febabd3f0c4655 06652b276111e1e1b683f9d195817ace298e9fa2 968c6cc68d6e530733b05445ba4c66e87adf2895 37b5789bd0b3c1ba75ee80b5e6e8c8eaa3efa827 296b04f6371d06a0ce8b381fce3d5066675eaf0a b66efed250a5a9e1b541705374c5a54b8905474c 62c9aa48a5fc4b39c69003287359b1ad0f3b3a50 | gzip -dc > "$full"
+          fetch_parts 94ab8a56a4b8342e670799df28a6a3c61517220d b8c80736da205157061b162db9e2203c47007458 5fe7df900af44e08ac6e183f1b54df51a56efab1 f340e56b4c347272154783ae44350eab1609ea46 | gzip -dc > "$lite"
+          echo "a237531747d0d07c24a77bcf1083a81c0b1ba544ac9fd4240e4dabc8c282078e  $full" > SHA256SUMS.txt
+          echo "ba5b9ec18ef7489253c9ea6a8e45a9630dcd3b1e7cff654ebae5207444498cb3  $lite" >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          for apk in "$full" "$lite"; do
+            "$tools/apksigner" verify --print-certs "$apk" > cert
+            grep -F 'certificate SHA-256 digest: 59eea0517ec3e5d0cd4941baf80a477ad6a3e0211432e6d741c955776b1604c7' cert
+            "$tools/aapt" dump badging "$apk" > info
+            grep -F "package: name='org.tehrantransit.tehran_transit' versionCode='14' versionName='0.8.0'" info
+          done
+          cat > notes.md <<'NOTES'
+          ## رها تهران ۰٫۸٫۰ | بیلد ۱۴
+
+          برای گوشی‌های اندرویدی با معماری ARM64 فقط یکی از دو فایل زیر را نصب کنید.
+
+          - **کامل** · `Raha-Tehran-0.8.0+14.apk` شامل نقشهٔ آفلاین خیابان‌های تهران، حدود ۶۴ مگابایت
+          - **لایت** · `Raha-Tehran-0.8.0+14-Lite.apk` با امکان افزودن نقشه از تنظیمات، حدود ۲۹ مگابایت
+
+          هر دو نسخه امکانات جست‌وجو و مسیریابی آفلاین، انتخاب مبدأ و مقصد با لمس طولانی نقشه، مقایسهٔ مسیرها، ذخیرهٔ خانه و محل کار، ورودی‌های نزدیک مترو و هشدار نزدیک شدن به مقصد را دارند. سفر همراه به باز بودن صفحهٔ برنامه و دریافت موقعیت نیاز دارد.
+
+          هندسهٔ مسیرهای خیابانی تخمینی است. در بخش‌هایی که داده کافی نیست، مسیر شماتیک نمایش داده می‌شود. اطلاعات دسترسی ورودی‌ها کامل نیست.
+
+          **نصب و به‌روزرسانی** · هر دو فایل شناسه و امضای یکسان دارند. این نسخه کنار آزمایشی ۱۲ نصب می‌شود و اطلاعات آن خودکار منتقل نمی‌شود. امضای ثابت از بیلد ۱۴ آغاز شده است.
+
+          نقشه و شبکهٔ خیابان‌ها © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) تحت مجوز ODbL 1.0، با داده‌های Geofabrik.
+          NOTES
+          gh release create "$TAG" "$full" "$lite" SHA256SUMS.txt --target "$SOURCE" --title 'رها تهران ۰٫۸٫۰ | Raha Tehran 0.8.0+14' --notes-file notes.md --latest
+          gh release view "$TAG" --json url,isDraft,assets --jq '{url,isDraft,files:[.assets[]|{name,size,digest,url}]}'
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          mkdir verify
+          gh release download "$TAG" --dir verify
+          (cd verify && sha256sum -c ../SHA256SUMS.txt)

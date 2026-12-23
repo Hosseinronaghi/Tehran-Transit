@@ -60,7 +60,11 @@ class BusSchedule {
           part.length > 1440 ||
           part.any((v) => v is! int || v < 0 || v >= 1440))
         throw const FormatException();
-      groups.add(part.cast<int>().toSet().toList()..sort());
+      final slots = part.cast<int>().toSet().toList();
+      final wraps = slots.isNotEmpty && slots.first >= 1080 && slots.last < 720;
+      int order(int minute) => wraps && minute < 720 ? minute + 1440 : minute;
+      slots.sort((a, b) => order(a).compareTo(order(b)));
+      groups.add(slots);
     }
     if (groups.every((g) => g.isEmpty)) throw const FormatException('empty');
     return BusSchedule._(raw[0], raw[1], raw[2], groups);
@@ -102,13 +106,28 @@ class BusSchedule {
         a.day == b.day;
   }
 
-  int dayFor(DateTime instant) =>
+  bool night(int day) =>
+      groups[day].isNotEmpty && groups[day].first > groups[day].last;
+  int _type(DateTime instant) =>
       hasDayFor(instant) ? serverDay - 1 : standardDay(tehranClock(instant));
+  bool previousNight(DateTime instant) {
+    final last = _type(instant.subtract(const Duration(days: 1)));
+    final now = tehranClock(instant);
+    return night(last) && now.hour * 60 + now.minute <= groups[last].last;
+  }
+
+  int dayFor(DateTime instant) => _type(
+    previousNight(instant)
+        ? instant.subtract(const Duration(days: 1))
+        : instant,
+  );
   int? next(int day, DateTime instant) {
     if (stale(instant) || day != dayFor(instant)) return null;
     final now = tehranClock(instant);
+    final minute =
+        now.hour * 60 + now.minute + (previousNight(instant) ? 1440 : 0);
     return groups[day]
-        .where((t) => t >= now.hour * 60 + now.minute)
+        .where((t) => (night(day) && t < 720 ? t + 1440 : t) >= minute)
         .firstOrNull;
   }
 }

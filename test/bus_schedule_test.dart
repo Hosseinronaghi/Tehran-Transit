@@ -54,25 +54,41 @@ void main() {
       throwsFormatException,
     );
   });
-  test('every bundled schedule matches a real first stop and direction', () {
+  test('night services retain the previous service day after midnight', () {
+    final start = DateTime.utc(2026, 12, 23, 20, 29);
+    final schedule = BusSchedule.parse([
+      start.add(const Duration(days: 4)).millisecondsSinceEpoch,
+      start.millisecondsSinceEpoch,
+      1,
+      [1330, 1438, 0, 15, 300],
+      [1350, 30, 340],
+      [],
+    ]);
+    expect(schedule.next(0, start), 0);
+    final after = start.add(const Duration(minutes: 4));
+    expect(schedule.previousNight(after), isTrue);
+    expect(schedule.dayFor(after), 0);
+    expect(schedule.next(0, after), 15);
+    final morning = after.add(const Duration(hours: 6));
+    expect(schedule.dayFor(morning), 1);
+    expect(schedule.next(1, morning), 1350);
+  });
+  test('every bundled schedule matches a real stop and direction', () {
     final rows = jsonDecode(
       File('assets/data/bus_schedule.json').readAsStringSync(),
     ) as Map;
     final stops = jsonDecode(
       File('assets/data/tehran_bus_stations.json').readAsStringSync(),
     ) as Map;
-    final first = <String, (int, String)>{};
+    final valid = <String>{};
     for (final stop in stops.entries) {
       for (final p in stop.value['positions']) {
-        final key = "${p['line']}_${p['is_forward'] ? 'R' : 'B'}";
-        if (!first.containsKey(key) || first[key]!.$1 > p['position'])
-          first[key] = (p['position'] as int, stop.key as String);
+        valid.add("${stop.key}_${p['line']}_${p['is_forward'] ? 'R' : 'B'}");
       }
     }
     expect(rows, isNotEmpty);
     for (final item in rows.entries) {
-      final bits = (item.key as String).split('_');
-      expect(first['${bits[1]}_${bits[2]}']?.$2, bits[0]);
+      expect(valid, contains(item.key));
       expect(BusSchedule.parse(item.value).encoded, item.value);
     }
   });

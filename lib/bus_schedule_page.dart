@@ -199,7 +199,7 @@ class _ScheduleState extends State<BusSchedulePage> {
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: Text(
-                            'نوبت بعدی طبق جدول · ${timetableTime(next)}',
+                            'نوبت بعدی طبق جدول · ${timetableTime(next)}${data.night(day) && next < 720 && !data.previousNight(now) ? ' فردا' : ''}',
                             style: theme.textTheme.titleMedium?.copyWith(
                               color: theme.colorScheme.onPrimaryContainer,
                             ),
@@ -210,7 +210,9 @@ class _ScheduleState extends State<BusSchedulePage> {
                       const Text('برای امروز نوبت دیگری در جدول نیست.'),
                     const SizedBox(height: 6),
                     Text(
-                      data.hasDayFor(now)
+                      data.previousNight(now)
+                          ? 'ادامهٔ سرویس شب گذشته · ${dayTypes[data.dayFor(now)]}'
+                          : data.hasDayFor(now)
                           ? 'امروز طبق منبع · ${dayTypes[data.dayFor(now)]}'
                           : 'روز هفته بر اساس ساعت تهران است. در تعطیلات رسمی جدول تعطیل را انتخاب کنید.',
                     ),
@@ -240,6 +242,10 @@ class _ScheduleState extends State<BusSchedulePage> {
                     style: theme.textTheme.bodySmall,
                   ),
                   const Divider(height: 28),
+                  if (data != null && data.night(day))
+                    const Text(
+                      'سرویس شبانه · ساعت‌های پس از نیمه‌شب مربوط به صبح روز بعد هستند.',
+                    ),
                   if (data != null && times.isEmpty)
                     const Text('در این جدول ساعتی ثبت نشده است.'),
                   Wrap(

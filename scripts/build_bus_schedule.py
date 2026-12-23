@@ -1,7 +1,7 @@
 """Pack saved IranTracking BusStationStaticTimeTable responses for offline use.
 
 One JSON response per <line>-<R|B>-<station>.json. Preserve download mtimes.
-Only the first stop of each validated route is included. No interpolation.
+Optional third argument supplies additional exact station responses. No interpolation.
 """
 from pathlib import Path
 import collections
@@ -29,18 +29,25 @@ def times(slots):
         if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
             raise ValueError(f"Bad time {value!r}")
         result.add(int(value[:2])*60 + int(value[3:]))
-    return sorted(result)
+    overnight = bool(slots) and slots[0]['StaticTime'] >= '18:00' and slots[-1]['StaticTime'] < '12:00'
+    return sorted(result, key=lambda x: x+1440 if overnight and x<720 else x)
 
 
-def build(directory, target, complete=True):
+def build(directory, target, complete=True, extra=None):
     source = Path(__file__).resolve().parents[1] / "assets/data/tehran_bus_stations.json"
-    first = terminals(json.loads(source.read_text()))
+    stops = json.loads(source.read_text())
+    first = terminals(stops)
     output = {}
     missing, empty = [], []
     totals = collections.Counter()
-    for (line, direction), station in sorted(first.items()):
-        name = f"{line}-{direction}-{station}.json"
-        path = directory / name
+    files = [directory / f"{line}-{direction}-{station}.json" for (line, direction), station in sorted(first.items())]
+    if extra:
+        files += sorted(extra.glob('*.json'))
+    for path in files:
+        name = path.name
+        line, direction, station = path.stem.split('-')
+        if direction not in ('R','B') or not any(str(pos['line'])==line and pos['is_forward']==(direction=='R') for pos in stops[station]['positions']):
+            raise ValueError(f'Wrong station or direction {name}')
         if not path.exists():
             missing.append(name)
             continue
@@ -54,6 +61,8 @@ def build(directory, target, complete=True):
         day = data.get("CurrentDayType", 0)
         if type(expires) is not int or expires <= received or day not in range(4):
             raise ValueError(name)
+        if f"{station}_{line}_{direction}" in output:
+            raise ValueError(f'Duplicate {name}')
         output[f"{station}_{line}_{direction}"] = [expires, received, day, *groups]
         totals.update({k:len(v) for k,v in zip(("normal","half","holiday"),groups)})
     if not output or (complete and missing):
@@ -64,4 +73,4 @@ def build(directory, target, complete=True):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]),Path(sys.argv[2]))
+    build(Path(sys.argv[1]),Path(sys.argv[2]),extra=Path(sys.argv[3]) if len(sys.argv)>3 else None)

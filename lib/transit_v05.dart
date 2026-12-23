@@ -25,6 +25,7 @@ import 'raha_settings.dart';
 import 'route_engine.dart';
 import 'timetable.dart';
 import 'timetable_page.dart';
+import 'bus_schedule_page.dart';
 import 'trip_steps.dart';
 import 'transit_controls.dart';
 
@@ -1434,9 +1435,19 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 if (stop.mode == 'metro') _access(stop),
                 if (stop.mode != 'metro') ...[
                   const SizedBox(height: 16),
-                  OutlinedButton.icon(
+                  FilledButton.tonalIcon(
                     icon: const Icon(Icons.schedule_outlined),
-                    label: const Text('زمان‌بندی و ثبت دستی'),
+                    label: const Text('برنامهٔ حرکت اتوبوس'),
+                    onPressed: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            BusSchedulePage(stop: stop, network: network!),
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    label: const Text('زمان‌های شخصی و ورود دستی'),
                     onPressed: () => Navigator.of(ctx).push(
                       MaterialPageRoute<void>(
                         builder: (_) => TimetablePage(
@@ -1626,6 +1637,21 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
+        if (line.mode != 'metro' && path.isNotEmpty)
+          TextButton.icon(
+            icon: const Icon(Icons.schedule_rounded),
+            label: const Text('ساعت حرکت از مبدأ'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BusSchedulePage(
+                  stop: path.first,
+                  network: network!,
+                  line: line,
+                  direction: direction,
+                ),
+              ),
+            ),
+          ),
         StopSequence(stops: path, color: color, onTap: _pickStop),
       ],
     ];

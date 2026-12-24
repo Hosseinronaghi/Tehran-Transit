@@ -3,7 +3,8 @@ part of 'route_engine.dart';
 // Sorted latitude pairs and adjacency offsets share a single buffer.
 class StreetGraph {
   final Uint32List data;
-  StreetGraph(this.data);
+  final NativeStreets? native;
+  StreetGraph(this.data, {this.native});
   int get count => data[0];
   int lat(int i) => data[1 + 2 * i];
   int lon(int i) => data[2 + 2 * i];
@@ -61,6 +62,13 @@ class StreetGraph {
   }
 
   List<LatLng>? path(LatLng a, LatLng b, int mask) {
+    final engine = native;
+    return engine == null
+        ? dartPath(a, b, mask)
+        : engine.route(this, a, b, mask);
+  }
+
+  List<LatLng>? dartPath(LatLng a, LatLng b, int mask) {
     final start = snap(a, mask), end = snap(b, mask, destination: true);
     if (start < 0 || end < 0 || start == end) return null;
     final limit = meters(start, end) * (mask == 1 ? 2.8 : 4) + 250;
@@ -205,10 +213,14 @@ List<TransitPlan> _calculate(
   }
   if (bytes == null || plans.isEmpty) return plans;
   final raw = gzip.decode(bytes);
-  final streets = StreetGraph(
-    (raw is Uint8List ? raw : Uint8List.fromList(raw)).buffer.asUint32List(),
-  );
-  return plans.map(streets.shape).toList();
+  final buffer = raw is Uint8List ? raw : Uint8List.fromList(raw);
+  final words = Uint32List.sublistView(buffer);
+  final engine = NativeStreets.open(words);
+  try {
+    return plans.map(StreetGraph(words, native: engine).shape).toList();
+  } finally {
+    engine?.dispose();
+  }
 }
 
 class RideGuide {

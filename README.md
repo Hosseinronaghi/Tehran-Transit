@@ -104,3 +104,22 @@ the foreground. Long press to select an endpoint or save a place.
 For a full offline APK, replace assets/data/map.pack locally with the trusted
 2026-Q4-r3 MBTiles before building. Keep the placeholder for a smaller build.
 The app validates the map digest before activation.
+
+### 0.9.0+16 · Android arm64
+
+Flutter renders the RTL map, station and journey sheets and the timetable.
+Rust in native/ implements nearest street node selection, direction checks
+and bounded A* for pedestrian and vehicle geometry. Dart continues to select
+transit itineraries and supplies a fallback for builds without the shared library.
+
+Run cargo test --manifest-path native/Cargo.toml. On Linux with Rust, rustup
+and the Android NDK installed, run bash scripts/build_streets_android.sh
+before flutter build apk --release --target-platform android-arm64.
+CI also compares both implementations through FFI on the packaged graph.
+Use the same private release certificate as build 15. No secrets belong in Git.
+Both distributions use the same offline schedule snapshot and Android ID.
+For the private build, reuse assets/flutter_assets/assets/data/bus_schedule.json
+from the signed build 15 APK (SHA-256 of the schedule file
+bb69196b3f55158b446baf3970ad5e4f8bdb3dd0ccb0a088676a516dc8e91698).
+The repository ships the sample only. Full includes the verified Tehran map.
+Vazirmatn 33.003 is bundled under the SIL Open Font License.

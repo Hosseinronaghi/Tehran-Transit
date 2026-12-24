@@ -71,33 +71,39 @@ class JourneyFields extends StatelessWidget {
       final key = from ? 'origin' : 'destination';
       final stop = from ? origin : destination;
       final title = from ? 'مبدأ' : 'مقصد';
-      return InkWell(
+      return Material(
+        color: active == key
+            ? scheme.primaryContainer.withValues(alpha: .45)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
-        onTap: () => onPick(key),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Row(
-            children: [
-              const SizedBox(width: 10),
-              Icon(
-                from ? Icons.trip_origin : Icons.place_rounded,
-                color: from ? scheme.primary : scheme.error,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  stop == null ? 'انتخاب $title' : '$title · ${stop.name}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: active == key ? scheme.primary : scheme.onSurface,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => onPick(key),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                const SizedBox(width: 10),
+                Icon(
+                  from ? Icons.trip_origin : Icons.place_rounded,
+                  color: from ? scheme.primary : scheme.error,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    stop == null ? 'انتخاب $title' : '$title · ${stop.name}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: active == key ? scheme.primary : scheme.onSurface,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-            ],
+                const SizedBox(width: 6),
+              ],
+            ),
           ),
         ),
       );
@@ -106,32 +112,37 @@ class JourneyFields extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(18),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                children: [
+                  field(true),
+                  Divider(indent: 38, height: 1, color: scheme.outlineVariant),
+                  field(false),
+                ],
+              ),
+            ),
+            Column(
               children: [
-                field(true),
-                Divider(indent: 38, height: 1, color: scheme.outlineVariant),
-                field(false),
+                IconButton(
+                  tooltip: 'پاک کردن مسیر',
+                  onPressed: origin == null && destination == null
+                      ? null
+                      : clear,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: 'جابه‌جایی مبدأ و مقصد',
+                  onPressed: swap,
+                  icon: const Icon(Icons.swap_vert_rounded),
+                ),
               ],
             ),
-          ),
-          Column(
-            children: [
-              IconButton(
-                tooltip: 'پاک کردن مسیر',
-                onPressed: origin == null && destination == null ? null : clear,
-                icon: const Icon(Icons.close_rounded, size: 20),
-              ),
-              IconButton(
-                tooltip: 'جابه‌جایی مبدأ و مقصد',
-                onPressed: swap,
-                icon: const Icon(Icons.swap_vert_rounded),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

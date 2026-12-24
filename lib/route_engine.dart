@@ -1,3 +1,7 @@
+import 'dart:ffi' as ffi;
+
+import 'package:ffi/ffi.dart' show calloc;
+
 import 'dart:typed_data';
 import 'dart:math' as math;
 import 'dart:io';
@@ -11,6 +15,7 @@ import 'package:sqflite/sqflite.dart';
 import 'persian_digits.dart';
 
 part 'streets.dart';
+part 'native_streets.dart';
 
 enum TripPreference { balanced, fewerTransfers, lessWalking }
 

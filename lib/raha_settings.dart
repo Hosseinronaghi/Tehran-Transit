@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
+import 'raha_design.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -38,6 +41,7 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
   late ThemeMode selectedTheme;
   PackageInfo? packageInfo;
   bool checkingApp = false;
+  int section = 0;
   @override
   void initState() {
     super.initState();
@@ -372,354 +376,410 @@ class _RahaSettingsPageState extends State<RahaSettingsPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('تنظیمات رها تهران')),
+        appBar: AppBar(
+          title: const Text('تنظیمات'),
+          actions: const [RahaMark(), SizedBox(width: 16)],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(64),
+            child: SizedBox(
+              height: 64,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  for (final (i, item) in const [
+                    (Icons.palette_outlined, 'ظاهر'),
+                    (Icons.map_outlined, 'نقشه'),
+                    (Icons.gps_fixed, 'موقعیت'),
+                    (Icons.schedule, 'ساعت‌ها'),
+                    (Icons.info_outline, 'برنامه'),
+                  ].indexed)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ChoiceChip(
+                        avatar: Icon(item.$1, size: 17),
+                        label: Text(item.$2),
+                        selected: section == i,
+                        onSelected: (_) => setState(() => section = i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
         body: ListView(
+          key: ValueKey(section),
           padding: const EdgeInsets.all(12),
           children: [
-            _heading('ظاهر برنامه'),
-            Card(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('حالت نمایش'),
-                        const SizedBox(height: 9),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final (mode, title) in const [
-                              (ThemeMode.system, 'خودکار'),
-                              (ThemeMode.light, 'روشن'),
-                              (ThemeMode.dark, 'تاریک'),
-                            ])
-                              ChoiceChip(
-                                label: Text(title),
-                                selected: selectedTheme == mode,
-                                onSelected: (_) {
-                                  setState(() => selectedTheme = mode);
-                                  widget.onThemeChanged(mode);
-                                },
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Card(
-              child: ExpansionTile(
-                leading: const Icon(Icons.palette_outlined),
-                title: const Text('شخصی‌سازی رنگ‌ها'),
-                subtitle: const Text('برای نمایش گزینه‌های رنگ باز کنید'),
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final key in RahaColors.labels.keys) _colorRow(key),
-                      SwitchListTile.adaptive(
-                        title: const Text('رنگ اصلی هر خط مترو'),
-                        subtitle: const Text(
-                          'در صورت فعال‌بودن، رنگ ثبت‌شده منبع داده برای خطوط '
-                          'استفاده می‌شود؛ در غیر این صورت رنگ انتخابی شما.',
-                        ),
-                        value: widget.colors.useSourceLineColors,
-                        onChanged: (v) =>
-                            widget.colors.setUseSourceLineColors(v),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () => widget.colors.reset(),
-                          icon: const Icon(Icons.restart_alt),
-                          label: const Text('بازنشانی رنگ‌های پیش‌فرض'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            _heading('نقشهٔ آفلاین'),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+            if (section == 0) ...[
+              _heading('ظاهر برنامه'),
+              Card(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        offline.installed
-                            ? Icons.offline_pin
-                            : Icons.map_outlined,
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('حالت نمایش'),
+                          const SizedBox(height: 9),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final (mode, title) in const [
+                                (ThemeMode.system, 'خودکار'),
+                                (ThemeMode.light, 'روشن'),
+                                (ThemeMode.dark, 'تاریک'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(title),
+                                  selected: selectedTheme == mode,
+                                  onSelected: (_) {
+                                    setState(() => selectedTheme = mode);
+                                    widget.onThemeChanged(mode);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
-                      title: const Text('خیابان‌های تهران'),
-                      subtitle: Text(status),
-                    ),
-                    if (offline.error != null)
-                      Text(
-                        offline.error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    if (offline.checkError != null)
-                      Text(
-                        offline.checkError!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed:
-                          !offline.ready || offline.checking || offline.busy
-                          ? null
-                          : () => offline.checkForUpdates(),
-                      icon: const Icon(Icons.sync),
-                      label: Text(
-                        offline.checking
-                            ? 'در حال بررسی نسخه…'
-                            : offline.checkError != null
-                            ? 'تلاش دوباره برای بررسی'
-                            : 'بررسی نسخهٔ جدید نقشه',
-                      ),
-                    ),
-                    if (offline.availableRelease != null)
-                      Text(
-                        'نسخهٔ منتشرشده: ' +
-                            persianDigits(offline.availableRelease!.edition) +
-                            (offline.updateAvailable
-                                ? ' · قابل به‌روزرسانی'
-                                : ''),
-                      ),
-                    if (offline.busy) ...[
-                      LinearProgressIndicator(value: offline.progress),
-                      const SizedBox(height: 8),
-                      Text(
-                        offline.progress == null
-                            ? 'در حال دریافت و اعتبارسنجی…'
-                            : 'دریافت: ' +
-                                  persianDigits(
-                                    (offline.progress! * 100).round(),
-                                  ) +
-                                  '٪',
-                      ),
-                      OutlinedButton(
-                        onPressed: offline.cancelDownload,
-                        child: const Text('لغو دانلود'),
-                      ),
-                    ] else ...[
-                      FilledButton.icon(
-                        onPressed: offline.ready ? _downloadMap : null,
-                        icon: const Icon(Icons.download_for_offline_outlined),
-                        label: Text(
-                          offline.installed
-                              ? 'دریافت نسخه جدید نقشه'
-                              : 'دانلود نقشه تهران برای استفاده آفلاین',
-                        ),
-                      ),
-                    ],
-                    OutlinedButton.icon(
-                      onPressed: offline.ready && !offline.busy
-                          ? _importMap
-                          : null,
-                      icon: const Icon(Icons.folder_open),
-                      label: const Text('وارد کردن فایل نقشه از دستگاه'),
-                    ),
-                    if (offline.installed && !offline.busy)
-                      TextButton.icon(
-                        onPressed: _deleteMap,
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('حذف بسته آفلاین'),
-                      ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'دانلود فقط با انتخاب شما انجام می‌شود. '
-                      'پس از نصب، نقشه خیابان‌ها بدون اتصال اینترنت باز می‌شود.',
-                      style: TextStyle(fontSize: 12),
                     ),
                   ],
                 ),
               ),
-            ),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    title: const Text('بررسی تناوبی نقشه'),
-                    subtitle: const Text(
-                      'هنگام بازگشت به برنامه. دانلود با تأیید شما انجام می‌شود.',
-                    ),
-                    trailing: DropdownButton<String>(
-                      value:
-                          const [
-                            'weekly',
-                            'monthly',
-                            'quarterly',
-                            'off',
-                          ].contains(offline.cadence)
-                          ? offline.cadence
-                          : 'quarterly',
-                      items: const [
-                        DropdownMenuItem(value: 'weekly', child: Text('هفتگی')),
-                        DropdownMenuItem(
-                          value: 'monthly',
-                          child: Text('ماهانه'),
+              Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('شخصی‌سازی رنگ‌ها'),
+                  subtitle: const Text('برای نمایش گزینه‌های رنگ باز کنید'),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final key in RahaColors.labels.keys)
+                          _colorRow(key),
+                        SwitchListTile.adaptive(
+                          title: const Text('رنگ اصلی هر خط مترو'),
+                          subtitle: const Text(
+                            'در صورت فعال‌بودن، رنگ ثبت‌شده منبع داده برای خطوط '
+                            'استفاده می‌شود؛ در غیر این صورت رنگ انتخابی شما.',
+                          ),
+                          value: widget.colors.useSourceLineColors,
+                          onChanged: (v) =>
+                              widget.colors.setUseSourceLineColors(v),
                         ),
-                        DropdownMenuItem(
-                          value: 'quarterly',
-                          child: Text('فصلی'),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => widget.colors.reset(),
+                            icon: const Icon(Icons.restart_alt),
+                            label: const Text('بازنشانی رنگ‌های پیش‌فرض'),
+                          ),
                         ),
-                        DropdownMenuItem(value: 'off', child: Text('خاموش')),
                       ],
-                      onChanged: offline.ready
-                          ? (value) {
-                              if (value != null) offline.setCadence(value);
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (section == 1) ...[
+              _heading('نقشهٔ آفلاین'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          offline.installed
+                              ? Icons.offline_pin
+                              : Icons.map_outlined,
+                        ),
+                        title: const Text('خیابان‌های تهران'),
+                        subtitle: Text(status),
+                      ),
+                      if (offline.error != null)
+                        Text(
+                          offline.error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      if (offline.checkError != null)
+                        Text(
+                          offline.checkError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed:
+                            !offline.ready || offline.checking || offline.busy
+                            ? null
+                            : () => offline.checkForUpdates(),
+                        icon: const Icon(Icons.sync),
+                        label: Text(
+                          offline.checking
+                              ? 'در حال بررسی نسخه…'
+                              : offline.checkError != null
+                              ? 'تلاش دوباره برای بررسی'
+                              : 'بررسی نسخهٔ جدید نقشه',
+                        ),
+                      ),
+                      if (offline.availableRelease != null)
+                        Text(
+                          'نسخهٔ منتشرشده: ' +
+                              persianDigits(offline.availableRelease!.edition) +
+                              (offline.updateAvailable
+                                  ? ' · قابل به‌روزرسانی'
+                                  : ''),
+                        ),
+                      if (offline.busy) ...[
+                        LinearProgressIndicator(value: offline.progress),
+                        const SizedBox(height: 8),
+                        Text(
+                          offline.progress == null
+                              ? 'در حال دریافت و اعتبارسنجی…'
+                              : 'دریافت: ' +
+                                    persianDigits(
+                                      (offline.progress! * 100).round(),
+                                    ) +
+                                    '٪',
+                        ),
+                        OutlinedButton(
+                          onPressed: offline.cancelDownload,
+                          child: const Text('لغو دانلود'),
+                        ),
+                      ] else ...[
+                        FilledButton.icon(
+                          onPressed: offline.ready ? _downloadMap : null,
+                          icon: const Icon(Icons.download_for_offline_outlined),
+                          label: Text(
+                            offline.installed
+                                ? 'دریافت نسخه جدید نقشه'
+                                : 'دانلود نقشه تهران برای استفاده آفلاین',
+                          ),
+                        ),
+                      ],
+                      OutlinedButton.icon(
+                        onPressed: offline.ready && !offline.busy
+                            ? _importMap
+                            : null,
+                        icon: const Icon(Icons.folder_open),
+                        label: const Text('وارد کردن فایل نقشه از دستگاه'),
+                      ),
+                      if (offline.installed && !offline.busy)
+                        TextButton.icon(
+                          onPressed: _deleteMap,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('حذف بسته آفلاین'),
+                        ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'دانلود فقط با انتخاب شما انجام می‌شود. '
+                        'پس از نصب، نقشه خیابان‌ها بدون اتصال اینترنت باز می‌شود.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('بررسی تناوبی نقشه'),
+                      subtitle: const Text(
+                        'هنگام بازگشت به برنامه. دانلود با تأیید شما انجام می‌شود.',
+                      ),
+                      trailing: DropdownButton<String>(
+                        value:
+                            const [
+                              'weekly',
+                              'monthly',
+                              'quarterly',
+                              'off',
+                            ].contains(offline.cadence)
+                            ? offline.cadence
+                            : 'quarterly',
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'weekly',
+                            child: Text('هفتگی'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'monthly',
+                            child: Text('ماهانه'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'quarterly',
+                            child: Text('فصلی'),
+                          ),
+                          DropdownMenuItem(value: 'off', child: Text('خاموش')),
+                        ],
+                        onChanged: offline.ready
+                            ? (value) {
+                                if (value != null) offline.setCadence(value);
+                              }
+                            : null,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.dns_outlined),
+                      title: const Text('منبع جایگزین نقشه'),
+                      subtitle: offline.mirror.isEmpty
+                          ? null
+                          : Text(
+                              offline.mirror,
+                              textDirection: TextDirection.ltr,
+                            ),
+                      onTap: _editMirror,
+                    ),
+                    SwitchListTile.adaptive(
+                      title: const Text('استفاده از نقشهٔ آفلاین'),
+                      value: offline.preferOffline,
+                      onChanged: offline.installed
+                          ? offline.setPreferOffline
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (section == 2) ...[
+              _heading('موقعیت مکانی'),
+              Card(
+                child: Column(
+                  children: [
+                    SwitchListTile.adaptive(
+                      title: const Text('نمایش موقعیت زنده من'),
+                      subtitle: const Text(
+                        'فقط هنگام استفاده از نقشه و پس از اجازه اندروید',
+                      ),
+                      value: locationEnabled,
+                      onChanged: (v) {
+                        setState(() => locationEnabled = v);
+                        _savePref('raha_location_enabled', v);
+                      },
+                    ),
+                    SwitchListTile.adaptive(
+                      title: const Text('دنبال‌کردن موقعیت'),
+                      subtitle: const Text('با حرکت دستی نقشه متوقف می‌شود'),
+                      value: followLocation,
+                      onChanged: locationEnabled
+                          ? (v) {
+                              setState(() => followLocation = v);
+                              _savePref('raha_follow_location', v);
                             }
                           : null,
                     ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.dns_outlined),
-                    title: const Text('منبع جایگزین نقشه'),
-                    subtitle: offline.mirror.isEmpty
-                        ? null
-                        : Text(
-                            offline.mirror,
-                            textDirection: TextDirection.ltr,
-                          ),
-                    onTap: _editMirror,
-                  ),
-                  SwitchListTile.adaptive(
-                    title: const Text('استفاده از نقشهٔ آفلاین'),
-                    value: offline.preferOffline,
-                    onChanged: offline.installed
-                        ? offline.setPreferOffline
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            _heading('موقعیت مکانی'),
-            Card(
-              child: Column(
-                children: [
-                  SwitchListTile.adaptive(
-                    title: const Text('نمایش موقعیت زنده من'),
-                    subtitle: const Text(
-                      'فقط هنگام استفاده از نقشه و پس از اجازه اندروید',
-                    ),
-                    value: locationEnabled,
-                    onChanged: (v) {
-                      setState(() => locationEnabled = v);
-                      _savePref('raha_location_enabled', v);
-                    },
-                  ),
-                  SwitchListTile.adaptive(
-                    title: const Text('دنبال‌کردن موقعیت'),
-                    subtitle: const Text('با حرکت دستی نقشه متوقف می‌شود'),
-                    value: followLocation,
-                    onChanged: locationEnabled
-                        ? (v) {
-                            setState(() => followLocation = v);
-                            _savePref('raha_follow_location', v);
-                          }
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            _heading('به‌روزرسانی برنامه'),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.system_update),
-                title: const Text('بررسی دستی نسخهٔ جدید برنامه'),
-                trailing: checkingApp
-                    ? const CircularProgressIndicator()
-                    : const Icon(Icons.chevron_left),
-                onTap: checkingApp ? null : _checkAppUpdate,
-              ),
-            ),
-            _heading('حرکت اتوبوس و BRT'),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.schedule_outlined),
-                title: const Text('وارد کردن فایل زمان‌بندی'),
-                subtitle: const Text('ثبت و ویرایش دستی در جزئیات هر ایستگاه'),
-                onTap: _importTimetable,
-              ),
-            ),
-            _heading('درباره رها تهران'),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.info_outline_rounded),
-                    title: const Text('درباره برنامه'),
-                    subtitle: Text(
-                      packageInfo == null
-                          ? 'رها تهران · اطلاعات نسخه'
-                          : 'نسخه ' +
-                                persianDigits(packageInfo!.version) +
-                                ' · ساخت ' +
-                                persianDigits(packageInfo!.buildNumber),
-                    ),
-                    trailing: const Icon(
-                      Icons.chevron_right,
-                      textDirection: TextDirection.rtl,
-                    ),
-                    onTap: () => showAboutDialog(
-                      context: context,
-                      applicationName: 'رها تهران',
-                      applicationVersion: packageInfo == null
-                          ? null
-                          : persianDigits(packageInfo!.version) +
-                                ' (ساخت ' +
-                                persianDigits(packageInfo!.buildNumber) +
-                                ')',
-                      applicationLegalese:
-                          '© OpenStreetMap contributors · ODbL',
-                      children: const [
-                        Text(
-                          'اطلاعات مترو و BRT و اتوبوس از داده‌های '
-                          'متن‌باز تهیه شده است. مسیرها شماتیک و '
-                          'زمان‌بندی‌ها بر پایهٔ دادهٔ ثبت‌شده هستند. برای نمایش نقشه '
-                          'خیابان‌های تهران بدون اینترنت، دانلود '
-                          'اختیاری نقشه در تنظیمات را انتخاب کنید.',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _heading('نسخه و سازگاری'),
-            const Card(
-              child: ListTile(
-                leading: Icon(Icons.system_update_alt),
-                title: Text('به‌روزرسانی برنامه'),
-                subtitle: Text(
-                  'آپدیت مستقیم اندروید به شناسه ثابت، شماره نسخه بالاتر '
-                  'و امضای یکسان نیاز دارد. نسخه‌های آزمایشی قبلی '
-                  'ممکن است امضای متفاوتی داشته باشند.',
+                  ],
                 ),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                '© OpenStreetMap contributors · داده‌های ایستگاه‌ها: ODbL. '
-                'برای استفاده آفلاین از بسته نقشه مستقل و دارای مجوز استفاده می‌شود.',
-                style: TextStyle(fontSize: 12),
-                textAlign: TextAlign.center,
+            ],
+            if (section == 4) ...[
+              _heading('به‌روزرسانی برنامه'),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.system_update),
+                  title: const Text('بررسی دستی نسخهٔ جدید برنامه'),
+                  trailing: checkingApp
+                      ? const CircularProgressIndicator()
+                      : const Icon(Icons.chevron_left),
+                  onTap: checkingApp ? null : _checkAppUpdate,
+                ),
               ),
-            ),
+            ],
+            if (section == 3) ...[
+              _heading('حرکت اتوبوس و BRT'),
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text(
+                  'برای دیدن ساعت‌ها، خط و جهت را در بخش خطوط انتخاب کنید. از جزئیات هر ایستگاه نیز می‌توانید برنامهٔ همان توقف را دریافت کنید.',
+                ),
+              ),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.schedule_outlined),
+                  title: const Text('وارد کردن فایل زمان‌بندی'),
+                  subtitle: const Text(
+                    'ثبت و ویرایش دستی در جزئیات هر ایستگاه',
+                  ),
+                  onTap: _importTimetable,
+                ),
+              ),
+            ],
+            if (section == 4) ...[
+              _heading('درباره رها تهران'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.info_outline_rounded),
+                      title: const Text('درباره برنامه'),
+                      subtitle: Text(
+                        packageInfo == null
+                            ? 'رها تهران · اطلاعات نسخه'
+                            : 'نسخه ' +
+                                  persianDigits(packageInfo!.version) +
+                                  ' · ساخت ' +
+                                  persianDigits(packageInfo!.buildNumber),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right,
+                        textDirection: TextDirection.rtl,
+                      ),
+                      onTap: () => showAboutDialog(
+                        context: context,
+                        applicationName: 'رها تهران',
+                        applicationVersion: packageInfo == null
+                            ? null
+                            : persianDigits(packageInfo!.version) +
+                                  ' (ساخت ' +
+                                  persianDigits(packageInfo!.buildNumber) +
+                                  ')',
+                        applicationLegalese:
+                            '© OpenStreetMap contributors · ODbL',
+                        children: const [
+                          Text(
+                            'اطلاعات مترو و BRT و اتوبوس از داده‌های '
+                            'متن‌باز تهیه شده است. مسیرها شماتیک و '
+                            'زمان‌بندی‌ها بر پایهٔ دادهٔ ثبت‌شده هستند. برای نمایش نقشه '
+                            'خیابان‌های تهران بدون اینترنت، دانلود '
+                            'اختیاری نقشه در تنظیمات را انتخاب کنید.',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _heading('نسخه و سازگاری'),
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.system_update_alt),
+                  title: Text('به‌روزرسانی برنامه'),
+                  subtitle: Text(
+                    'آپدیت مستقیم اندروید به شناسه ثابت، شماره نسخه بالاتر '
+                    'و امضای یکسان نیاز دارد. نسخه‌های آزمایشی قبلی '
+                    'ممکن است امضای متفاوتی داشته باشند.',
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  '© OpenStreetMap contributors · داده‌های ایستگاه‌ها: ODbL. '
+                  'برای استفاده آفلاین از بسته نقشه مستقل و دارای مجوز استفاده می‌شود.',
+                  style: TextStyle(fontSize: 12),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
           ],
         ),
       ),

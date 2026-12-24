@@ -110,7 +110,18 @@ class _ScheduleState extends State<BusSchedulePage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.stop.name)),
+      appBar: AppBar(
+        title: Text(widget.stop.name),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 14),
+            child: Icon(
+              Icons.departure_board,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: choices.isEmpty
             ? const Center(child: Text('خطی با جهت مشخص ثبت نشده است.'))
@@ -176,14 +187,44 @@ class _ScheduleState extends State<BusSchedulePage> {
                       ),
                     ),
                   if (data != null) ...[
-                    Wrap(
-                      spacing: 8,
+                    Row(
                       children: [
                         for (var i = 0; i < 3; i++)
-                          ChoiceChip(
-                            label: Text(dayTypes[i]),
-                            selected: day == i,
-                            onSelected: (_) => setState(() => selected = i),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                              ),
+                              child: Material(
+                                color: day == i
+                                    ? theme.colorScheme.primary
+                                    : theme.colorScheme.surface,
+                                borderRadius: BorderRadius.circular(15),
+                                child: Semantics(
+                                  selected: day == i,
+                                  button: true,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(15),
+                                    onTap: () => setState(() => selected = i),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      child: Text(
+                                        dayTypes[i],
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: day == i
+                                              ? theme.colorScheme.onPrimary
+                                              : theme.colorScheme.onSurface,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -242,6 +283,16 @@ class _ScheduleState extends State<BusSchedulePage> {
                     style: theme.textTheme.bodySmall,
                   ),
                   const Divider(height: 28),
+                  if (times.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        persianDigits(
+                          '${times.length} نوبت · ${timetableTime(times.first)} تا ${timetableTime(times.last)}',
+                        ),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
                   if (data != null && data.night(day))
                     const Text(
                       'سرویس شبانه · ساعت‌های پس از نیمه‌شب مربوط به صبح روز بعد هستند.',

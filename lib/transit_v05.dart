@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'offline_map.dart';
 import 'raha_colors.dart';
+import 'raha_design.dart';
 import 'persian_digits.dart';
 import 'raha_settings.dart';
 
@@ -90,18 +91,8 @@ class _TehranTransitState extends State<TehranTransit> {
 
   @override
   Widget build(BuildContext context) {
-    final light = ThemeData(
-      useMaterial3: true,
-      colorSchemeSeed: colors.forPart('accent'),
-      fontFamily: 'Vazir',
-      scaffoldBackgroundColor: const Color(0xfff4f7f8),
-    );
-    final dark = ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorSchemeSeed: colors.forPart('accent'),
-      fontFamily: 'Vazir',
-    );
+    final light = rahaTheme(colors.forPart('accent'), Brightness.light);
+    final dark = rahaTheme(colors.forPart('accent'), Brightness.dark);
     return MaterialApp(
       title: 'رها تهران',
       debugShowCheckedModeBanner: false,
@@ -1335,10 +1326,10 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
               children: [
                 Row(
                   children: [
-                    Icon(
+                    TransitGlyph(
                       _modeIcon(stop.mode),
-                      color: _modeColor(stop.mode),
-                      size: 28,
+                      _modeColor(stop.mode),
+                      round: stop.mode == 'metro',
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1371,7 +1362,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   children: [
                     FilledButton.icon(
                       onPressed: () => _fromSheet(ctx, stop, 'destination'),
-                      icon: const Icon(Icons.place_outlined),
+                      icon: const Icon(Icons.directions_rounded),
                       label: const Text('به اینجا'),
                     ),
                     FilledButton.tonalIcon(
@@ -1542,25 +1533,69 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
         ? ''
         : ' · ${persianDigits(distance.as(LengthUnit.Meter, point, stop.point).round())} متر هوایی';
     return ListTile(
-      dense: true,
-      leading: CircleAvatar(
-        backgroundColor: color.withValues(alpha: 0.12),
-        child: Icon(_modeIcon(stop.mode), color: color, size: 21),
+      minVerticalPadding: 10,
+      leading: TransitGlyph(
+        _modeIcon(stop.mode),
+        color,
+        round: stop.mode == 'metro',
       ),
-      title: Text(stop.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        _modeName(stop.mode) +
-            (stop.mode == 'metro'
-                ? ''
-                : ' · شناسه ${persianDigits(stop.code)}') +
-            meterLabel +
-            (stop.lines.isEmpty
-                ? ''
-                : ' · ' +
-                      stop.lines
-                          .take(3)
-                          .map((s) => network?.services[s]?.label ?? s)
-                          .join('، ')),
+      title: Text(
+        stop.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _modeName(stop.mode) +
+                (stop.mode == 'metro'
+                    ? ''
+                    : ' · کد ${persianDigits(stop.code)}') +
+                meterLabel,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (stop.lines.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 5,
+                runSpacing: 4,
+                children: [
+                  for (final code in stop.lines.take(4))
+                    if (network!.services[code] case final svc?)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          color: _lineColor(svc),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1,
+                          ),
+                          child: Text(
+                            persianDigits(svc.code),
+                            semanticsLabel: svc.label,
+                            style: TextStyle(
+                              color: readableInk(_lineColor(svc)),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  if (stop.lines.length > 4)
+                    Text(
+                      persianDigits('+${stop.lines.length - 4}'),
+                      textDirection: TextDirection.ltr,
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
       trailing: Icon(
         panel == 'route'
@@ -1666,7 +1701,11 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() => followingLocation = false);
       _reveal(.32);
-      _fit(leg.stops.map((s) => s.point).toList());
+      _fit(
+        leg.geometry.isEmpty
+            ? leg.stops.map((s) => s.point).toList()
+            : leg.geometry,
+      );
     },
   );
 
@@ -1677,9 +1716,11 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
   ) {
     if (!mapReady || mapBounds == null) return [];
     final groups = <(int, int), List<(TransitStop, Color)>>{};
+    final plotted = <String>{};
     final camera = map.camera;
     var serial = 0;
     void add(TransitStop stop, Color color) {
+      if (!plotted.add(stop.id)) return;
       final pixel = camera.project(stop.point, mapZoom);
       final key = selectedStop?.id == stop.id
           ? (-1, serial++)
@@ -1781,8 +1822,20 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
             child: Center(
               child: Container(
                 alignment: Alignment.center,
-                width: grouped || selected ? 32 : 25,
-                height: grouped || selected ? 32 : 25,
+                width: selected
+                    ? 36
+                    : grouped
+                    ? 30
+                    : mapZoom < 13
+                    ? 18
+                    : 25,
+                height: selected
+                    ? 36
+                    : grouped
+                    ? 30
+                    : mapZoom < 13
+                    ? 18
+                    : 25,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(
                     grouped || stop.mode == 'metro' ? 22 : 8,
@@ -1797,7 +1850,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                   color: grouped
                       ? scheme.surface
                       : selected
-                      ? scheme.primaryContainer
+                      ? color
                       : Colors.white,
                   border: Border.all(
                     color: grouped ? scheme.outlineVariant : color,
@@ -1816,8 +1869,14 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                       )
                     : Icon(
                         _modeIcon(stop.mode),
-                        size: selected ? 22 : 17,
-                        color: selected ? scheme.onPrimaryContainer : color,
+                        size: selected
+                            ? 22
+                            : mapZoom < 13
+                            ? 12
+                            : 17,
+                        color: selected
+                            ? readableInk(color)
+                            : Color.lerp(color, Colors.black, .18),
                       ),
               ),
             ),
@@ -1936,8 +1995,43 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+                if (selectedService == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            panel == 'route'
+                                ? 'برنامهٔ سفر'
+                                : panel == 'lines'
+                                ? 'خطوط تهران'
+                                : savedOnly
+                                ? 'ذخیره‌شده‌ها'
+                                : nearbyOnly
+                                ? 'اطراف من'
+                                : 'ایستگاه‌ها',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        if (showResults && panel != 'route')
+                          Text(
+                            persianDigits('$total مورد'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (panel == 'route' && !hasTrip)
+                          Flexible(
+                            child: Text(
+                              'برای انتخاب روی نقشه نگه دارید',
+                              style: Theme.of(context).textTheme.bodySmall,
+                              textAlign: TextAlign.end,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (panel == 'route') ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   _journey(),
                   if (!hasTrip) _quickPlaces(),
                   if (hasTrip && currentPlan != null) _options(currentPlan!),
@@ -2143,6 +2237,13 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                           ('bus', 'اتوبوس'),
                         ]) ...[
                           ChoiceChip(
+                            avatar: pair.$1 == 'all'
+                                ? null
+                                : Icon(
+                                    _modeIcon(pair.$1),
+                                    size: 17,
+                                    color: _modeColor(pair.$1),
+                                  ),
                             label: Text(pair.$2),
                             selected: category == pair.$1,
                             onSelected: (_) => setState(() {
@@ -2222,10 +2323,26 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     final graph = network;
     if (graph == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('رها تهران')),
         body: Center(
           child: error == null
-              ? const CircularProgressIndicator()
+              ? const SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RahaMark(size: 86),
+                      SizedBox(height: 18),
+                      Text(
+                        'رها تهران',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(height: 20),
+                      SizedBox(width: 124, child: LinearProgressIndicator()),
+                    ],
+                  ),
+                )
               : Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -2277,32 +2394,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
       child: Scaffold(
         bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
             ? null
-            : NavigationBar(
-                height: 68,
-                selectedIndex: const [
-                  'stations',
-                  'lines',
-                  'route',
-                ].indexOf(panel),
-                onDestinationSelected: (index) =>
-                    _changePanel(const ['stations', 'lines', 'route'][index]),
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.pin_drop_outlined),
-                    selectedIcon: Icon(Icons.pin_drop),
-                    label: 'ایستگاه‌ها',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.directions_transit_outlined),
-                    selectedIcon: Icon(Icons.directions_transit),
-                    label: 'خطوط',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.alt_route_rounded),
-                    label: 'مسیریابی',
-                  ),
-                ],
-              ),
+            : TransitDock(active: panel, select: _changePanel),
         body: SafeArea(
           child: Stack(
             children: [
@@ -2537,72 +2629,91 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 left: 12,
                 right: 12,
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Material(
-                      color: Theme.of(context).colorScheme.surface,
-                      elevation: 2,
-                      shadowColor: Colors.black38,
-                      borderRadius: BorderRadius.circular(28),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(width: 14),
-                          Icon(
-                            useOffline
-                                ? Icons.offline_pin_rounded
-                                : Icons.route_rounded,
-                            color: Theme.of(context).colorScheme.primary,
-                            size: 21,
-                            semanticLabel: useOffline
-                                ? 'نقشهٔ آفلاین'
-                                : 'نقشهٔ تهران',
-                          ),
-                          const SizedBox(width: 7),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: MediaQuery.sizeOf(context).width * .27,
-                            ),
-                            child: const Text(
-                              'رها تهران',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'تنظیمات و نقشهٔ آفلاین',
-                            onPressed: () async {
-                              showingSettings = true;
-                              locationSession++;
-                              centerOnMapReady = false;
-                              setState(() => locating = false);
-                              await _stopLocationStream();
-                              if (!context.mounted) return;
-                              await Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => RahaSettingsPage(
-                                    offlineMap: offlineMap,
-                                    colors: widget.colors,
-                                    themeMode: widget.themeMode,
-                                    onThemeChanged: widget.onThemeModeChanged,
-                                    importTimetable: _importTimetable,
-                                  ),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 236),
+                        child: Material(
+                          color: Theme.of(context).colorScheme.surface,
+                          elevation: 2,
+                          shadowColor: Colors.black38,
+                          borderRadius: BorderRadius.circular(18),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(width: 6),
+                              const RahaMark(size: 37),
+                              const SizedBox(width: 9),
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'رها تهران',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    Text(
+                                      useOffline
+                                          ? 'نقشهٔ آفلاین'
+                                          : 'نقشهٔ آنلاین',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              );
-                              if (!mounted) return;
-                              showingSettings = false;
-                              await _loadLocationPreferences(initial: false);
-                            },
+                              ),
+                              IconButton(
+                                tooltip: 'تنظیمات و نقشهٔ آفلاین',
+                                onPressed: () async {
+                                  showingSettings = true;
+                                  locationSession++;
+                                  centerOnMapReady = false;
+                                  setState(() => locating = false);
+                                  await _stopLocationStream();
+                                  if (!context.mounted) return;
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => RahaSettingsPage(
+                                        offlineMap: offlineMap,
+                                        colors: widget.colors,
+                                        themeMode: widget.themeMode,
+                                        onThemeChanged:
+                                            widget.onThemeModeChanged,
+                                        importTimetable: _importTimetable,
+                                      ),
+                                    ),
+                                  );
+                                  if (!mounted) return;
+                                  showingSettings = false;
+                                  await _loadLocationPreferences(
+                                    initial: false,
+                                  );
+                                },
 
-                            icon: const Icon(Icons.settings_outlined, size: 21),
+                                icon: const Icon(
+                                  Icons.settings_outlined,
+                                  size: 21,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 10),
                     Material(
                       color: Theme.of(context).colorScheme.surface,
                       elevation: 2,
@@ -2667,7 +2778,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 ),
               ),
               Positioned(
-                top: 72,
+                top: 78,
                 left: 12,
                 child: Material(
                   color: Theme.of(context).colorScheme.surface,
@@ -2712,7 +2823,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
                 ),
               ),
               Positioned(
-                top: 66,
+                top: 79,
                 right: 12,
                 child: IgnorePointer(
                   child: DecoratedBox(

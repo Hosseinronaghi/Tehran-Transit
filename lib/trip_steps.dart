@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'persian_digits.dart';
 import 'route_engine.dart';
 import 'timetable.dart';
+import 'transit_controls.dart';
 
 /// A leg is a single ride or a schematic walking transfer.
 class TripSteps extends StatelessWidget {
@@ -39,7 +40,33 @@ class TripSteps extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final (i, step) in plan.legs.indexed) ...[
+                  if (i > 0)
+                    const Icon(
+                      Icons.chevron_left_rounded,
+                      size: 16,
+                      textDirection: TextDirection.ltr,
+                    ),
+                  if (services[step.service] case final service?)
+                    LineBadge(
+                      service,
+                      lineColor?.call(service) ?? colorFor(service.mode),
+                    )
+                  else
+                    const Icon(
+                      Icons.directions_walk_rounded,
+                      semanticLabel: 'پیاده‌روی',
+                    ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 12,
               runSpacing: 4,
@@ -58,7 +85,17 @@ class TripSteps extends StatelessWidget {
             ),
             const Divider(height: 24),
             for (final (index, leg) in plan.legs.indexed)
-              _step(context, index, leg),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: _step(context, index, leg),
+                  ),
+                ),
+              ),
             Text(
               'هندسهٔ خیابان‌ها تخمینی است. نقطه‌چین برای پیاده‌روی یا بخش فاقد مسیر کامل است. مسیر مترو شماتیک است. © OpenStreetMap contributors',
               style: theme.textTheme.bodySmall,

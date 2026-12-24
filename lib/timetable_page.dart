@@ -79,7 +79,7 @@ class _TimetablePageState extends State<TimetablePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('زمان‌بندی · ${widget.stop.name}')),
+    appBar: AppBar(title: Text('زمان‌های من · ${widget.stop.name}')),
     floatingActionButton: widget.lines.isEmpty
         ? null
         : FloatingActionButton.extended(
@@ -94,9 +94,7 @@ class _TimetablePageState extends State<TimetablePage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Row(
             children: [
-              const Expanded(
-                child: Text('زمان‌های برنامه‌ریزی‌شده و ثبت دستی'),
-              ),
+              const Expanded(child: Text('روز سفر')),
               DropdownButton<int>(
                 value: day,
                 onChanged: (value) {
@@ -132,7 +130,7 @@ class _TimetablePageState extends State<TimetablePage> {
                   child: Text('زمانی برای این ایستگاه و روز ثبت نشده است.'),
                 );
               return ListView.builder(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 96),
                 itemCount: rows.length,
                 itemBuilder: (context, index) {
                   final row = rows[index];
@@ -155,26 +153,29 @@ class _TimetablePageState extends State<TimetablePage> {
                     if (row.source.isNotEmpty) row.source,
                     if (row.notes.isNotEmpty) row.notes,
                   ];
-                  return ListTile(
-                    title: Text(
-                      '$label · ${timetableDirection(row.direction)}',
-                    ),
-                    subtitle: Text(details.join('\n')),
-                    trailing: PopupMenuButton<String>(
-                      tooltip: 'ویرایش یا حذف زمان',
-                      onSelected: (value) =>
-                          value == 'edit' ? _edit(row) : _delete(row),
-                      itemBuilder: (_) => [
-                        if (widget.lines.isNotEmpty)
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.schedule_outlined),
+                      title: Text(
+                        '$label · ${timetableDirection(row.direction)}',
+                      ),
+                      subtitle: Text(details.join('\n')),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: 'ویرایش یا حذف زمان',
+                        onSelected: (value) =>
+                            value == 'edit' ? _edit(row) : _delete(row),
+                        itemBuilder: (_) => [
+                          if (widget.lines.isNotEmpty)
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('ویرایش'),
+                            ),
                           const PopupMenuItem(
-                            value: 'edit',
-                            child: Text('ویرایش'),
+                            value: 'delete',
+                            child: Text('حذف'),
                           ),
-                        const PopupMenuItem(
-                          value: 'delete',
-                          child: Text('حذف'),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   );
                 },

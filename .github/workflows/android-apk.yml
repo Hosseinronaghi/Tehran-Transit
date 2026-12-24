@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'lib/**'
+      - 'native/**'
       - 'test/**'
       - 'assets/**'
       - 'android/**'
@@ -66,6 +67,12 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed lib/{app_updates,offline_map,raha_settings,route_engine,timetable,timetable_page,transit_v05}.dart test/{app_updates,offline_features}_test.dart
           flutter analyze --no-pub --no-fatal-infos
+      - name: Verify native routing and build 16 KB aligned Android library
+        run: |
+          cargo test --manifest-path native/Cargo.toml
+          cargo build --manifest-path native/Cargo.toml --release
+          echo "RAHA_TEST_STREETS=$PWD/native/target/release/libraha_streets.so" >> "$GITHUB_ENV"
+          bash scripts/build_streets_android.sh
       - name: Run Flutter regression tests
         run: flutter test --no-pub
       - name: Build APK (retry transient Maven rate limiting)
@@ -80,7 +87,7 @@ jobs:
           set -o pipefail
           for attempt in 1 2 3; do
             log_file="$(mktemp)"
-            if flutter build apk --release --no-pub \
+            if flutter build apk --target-platform android-arm64 --release --no-pub \
               --dart-define="RAHA_MAP_MANIFEST_URL=${RAHA_MAP_MANIFEST_URL:-https://github.com/Hosseinronaghi/Tehran-Transit/releases/download/tehran-offline-maps/manifest.json}" \
               --dart-define="RAHA_MAP_MIRROR_URL=$RAHA_MAP_MIRROR_URL" \
               2>&1 | tee "$log_file"; then
@@ -104,6 +111,8 @@ jobs:
           set -euo pipefail
           tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
           apk=build/app/outputs/flutter-apk/app-release.apk
+          unzip -l "$apk" > packaged.txt
+          grep -F lib/arm64-v8a/libraha_streets.so packaged.txt
           version="$(sed -n 's/^version: //p' pubspec.yaml)"
           name="${version%+*}"
           code="${version##*+}"

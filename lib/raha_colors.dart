@@ -36,7 +36,7 @@ class RahaColors extends ChangeNotifier {
 
   // In custom mode, all drawn line segments use the chosen mode color.
   // Source-specific line colors remain available as an explicit alternative.
-  bool useSourceLineColors = false;
+  bool useSourceLineColors = true;
 
   Color forPart(String key) => _selected[key] ?? defaults[key] ?? choices.first;
 
@@ -48,16 +48,20 @@ class RahaColors extends ChangeNotifier {
         _selected[entry.key] = Color(saved);
       }
     }
-    useSourceLineColors = prefs.getBool('raha_source_line_colors') ?? false;
+    useSourceLineColors =
+        prefs.getBool('raha_source_line_colors') ??
+        !prefs.containsKey('raha_color_metro');
     notifyListeners();
   }
 
   Future<void> setColor(String key, Color color) async {
     if (!defaults.containsKey(key) || !choices.contains(color)) return;
     _selected[key] = color;
+    if (key == 'metro') useSourceLineColors = false;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('raha_color_' + key, color.toARGB32());
+    if (key == 'metro') await prefs.setBool('raha_source_line_colors', false);
   }
 
   Future<void> setUseSourceLineColors(bool selected) async {
@@ -71,7 +75,7 @@ class RahaColors extends ChangeNotifier {
     _selected
       ..clear()
       ..addAll(defaults);
-    useSourceLineColors = false;
+    useSourceLineColors = true;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     for (final key in defaults.keys) {

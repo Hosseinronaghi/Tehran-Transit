@@ -1,0 +1,13 @@
+[package]
+name = "raha_streets"
+version = "0.9.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

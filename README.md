@@ -2,6 +2,29 @@
 
 اپ آزمایشی Flutter با زبان فارسی و چیدمان راست‌به‌چپ برای نمایش اتوبوس، مترو و BRT تهران.
 
+## نسخهٔ کاری ۰٫۷٫۰، ساخت ۱۳
+
+- برای جمع‌کردن پنل روی فضای خالی نقشه بزنید. در نمای دور، عدد هر گروه تعداد ایستگاه‌ها را نشان می‌دهد. در بزرگ‌نمایی نزدیک، لمس ایستگاه‌های روی هم، فهرست انتخاب را باز می‌کند.
+- در بخش خطوط با شماره یا نام اولین و آخرین ایستگاه جست‌وجو کنید. با انتخاب خط فقط همان خط و توقف‌هایش را می‌بینید. در مترو هر بخش با توجه به اتصال ایستگاه‌ها تا محل انشعاب یا پایان بخش رسم می‌شود. شمارهٔ ردیف، ترتیب همان بخش است.
+- در مسیریابی می‌توانید مسیر متعادل، تعویض کمتر یا پیاده‌روی کمتر را ترجیح دهید. این گزینه‌ها وزن هزینه‌ها را تغییر می‌دهند. حداقل مطلق یا سریع‌ترین سفر تضمین نمی‌شود. نقطه‌چین بخش پیاده تخمینی است. زمان حرکت و وضعیت روز بهره‌برداری از شبکهٔ زنده دریافت نمی‌شود.
+- موقع ثبت برنامهٔ حرکت، جهت با ایستگاه و خط تطبیق داده می‌شود. زمان‌های شخصی قبلی حذف نمی‌شوند. نسخهٔ نقشهٔ ذخیره‌شده در حافظهٔ موقت نباید جای نسخهٔ شناخته‌شدهٔ جدیدتر را بگیرد.
+- در دادهٔ فعلی، خط ۶ و ۷ بخش‌های جدا دارند. اتصال ریلی دو ایستگاه فرودگاه امام خمینی و چهارباغ در دادهٔ همراه ناقص است. بخش‌های فاقد پیوند با حدس به هم متصل نمی‌شوند.
+- شناسهٔ اصلی اندروید ثابت مانده است. بیلد ۱۲ با پسوند مستقل `.preview12` نصب شده و با بستهٔ اصلی جایگزین نمی‌شود.
+
+## نسخهٔ ۰٫۶٫۴، ساخت ۱۲
+
+- از نوار پایین، ایستگاه‌ها، خطوط یا مسیریابی را انتخاب کنید. برای یافتن ایستگاه تا شعاع ۱٬۵۰۰ متر «نزدیک من» را بزنید. فاصله‌ها هوایی‌اند. نشان ذخیره در جزئیات هر ایستگاه برای دسترسی بعدی است.
+- در نمای دور، عدد روی نشانگر تعداد ایستگاه‌های همان گروه را نشان می‌دهد. برای دیدن جزئیات روی گروه بزنید. تنظیمات لایه‌ها از بالای نقشه قابل دسترسی است.
+- «از اینجا» و «به اینجا» سفر تازه‌ای شروع می‌کنند. برای تغییر یکی از دو ایستگاه، در بخش مسیریابی همان ایستگاه را انتخاب کنید. با جابه‌جایی دو ایستگاه، مسیر با لحاظ جهت حرکت دوباره محاسبه می‌شود.
+- برای تمرکز روی یکی از بخش‌ها، همان مرحله را لمس کنید. مسیر خط‌چین برای بخش پیاده تقریبی است. برنامه به دادهٔ لحظه‌ای حرکت متصل نیست.
+
+## نسخهٔ ۰٫۶٫۳
+
+- **تنظیمات → نقشهٔ آفلاین** برای دریافت مستقیم بستهٔ شناخته‌شده، بررسی نسخه، ورود فایل و انتخاب نقشهٔ آنلاین یا آفلاین. دانلود نیمه‌تمام در صورت پشتیبانی سرور ادامه پیدا می‌کند.
+- بررسی نسخهٔ نقشه هفتگی، ماهانه، فصلی یا خاموش است. دریافت فایل تأیید کاربر می‌خواهد. بررسی نسخهٔ APK دستی است.
+- جزئیات ایستگاه اتوبوس و BRT → زمان رسیدن، حرکت و ثبت دستی. ورود گروهی از فایل JSON در تنظیمات انجام می‌شود. زمان‌های واردشده یا دستی، زمان رسیدن زنده نیستند.
+- راهنمای قالب زمان‌بندی، منابع نقشه و انتشار APK در [راهنمای نسخه](docs/UPDATES_OFFLINE_MAPS_AND_TIMETABLES.md) است.
+
 ## نسخه 0.6 (پیش‌نمایش تنظیمات و نقشه آفلاین اختیاری)
 
 - نقشه مترو و BRT با داده همراه APK، بدون درخواست به Overpass هنگام ساخت برنامه
@@ -32,13 +55,13 @@
 
 ## دریافت APK
 
-[GitHub Actions](../../actions) → **Build Android APK** → اجرای موفق → **Artifacts** → **tehran-transit-apk**.
+نسخهٔ امضاشده پس از انتشار در [Releases](../../releases) قرار می‌گیرد. اجرای عادی تست و ساخت، APK آزمایشی را برای نصب توزیع نمی‌کند.
 
 گردش‌کار **بدون نیاز به دانلود داده حمل‌ونقل در زمان ساخت** اجرا می‌شود: دیتابیس اتوبوس از فایل ثابت `assets/data/tehran_bus_stations.json` تولید می‌شود و مترو/BRT از فایل ثابت `assets/data/rail_brt.geojson` بسته‌بندی می‌شوند. بنابراین قطعی Overpass یا آرشیو GitHub منبع، فرایند ساخت APK را مختل نمی‌کند؛ بااین‌حال Flutter و وابستگی‌های Android همچنان به زیرساخت دانلود ابزارها وابسته‌اند.
 
 ## نام و نقشه آفلاین
 
-نام قابل‌نمایش برنامه **رها تهران** است. طرح اختصاصی آیکون در [فایل برداری آیکون](assets/branding/raha_launcher.svg) نگه‌داری می‌شود؛ گردش‌کار ساخت اندروید پس از `flutter create`، آیکون‌های اختصاصی را در اندازه‌های mdpi تا xxxhdpi و نسخه Adaptive Icon به جای آیکون Flutter قرار می‌دهد (اسکریپت `scripts/generate_android_icons.py`).
+نام قابل‌نمایش برنامه **رها تهران** است. طرح اختصاصی آیکون در [فایل برداری آیکون](assets/branding/raha_launcher.svg) نگه‌داری می‌شود؛ اسکریپت تولید آیکون، آیکون‌های اختصاصی را در اندازه‌های mdpi تا xxxhdpi و نسخه Adaptive Icon تولید می‌کند (اسکریپت `scripts/generate_android_icons.py`).
 
 **مهم:** APK سبک باقی می‌ماند و از ابتدا فقط داده مترو/BRT/اتوبوس و مسیریابی مقدماتی را آفلاین دارد. نقشه زمینه خیابان‌ها در حالت عادی آنلاین است؛ بسته واقعی تهران اکنون به‌شکل **اختیاری** در تنظیمات قابل بررسی و دانلود است و پس از دریافت، بدون اینترنت نمایش داده می‌شود. این فایل حجیم از ابتدا داخل APK نیست. جزئیات در [طرح نقشه آفلاین اختیاری](docs/OFFLINE_MAP_PLAN.md) ثبت شده‌اند.
 
@@ -52,7 +75,7 @@
 - داده‌ها از مخازن مشارکتی می‌آیند و ممکن است از شبکه فعلی عقب باشند؛ همه ایستگاه‌ها و خطوط الزماً فعال یا تأییدشده نیستند.
 - فاصله‌های تعویض وسیله **هوایی** است، نه محاسبه واقعی مسیر پیاده‌روی.
 - نقشه پایه از کاشی‌های OpenStreetMap استفاده می‌کند و برای نمایش پس‌زمینه اینترنت لازم است؛ ایستگاه‌ها و خطوط در APK آفلاین‌اند.
-- مسیریابی **اولیه و تقریبی بین ایستگاه‌ها** موجود است؛ مسیر دقیق پیاده‌روی، مسیریابی از آدرس به آدرس، زمان سفر/رسیدن زنده و بسته کاشی آفلاین هنوز پیاده‌سازی نشده‌اند.
+- مسیریابی **اولیه و تقریبی بین ایستگاه‌ها** موجود است؛ مسیر دقیق پیاده‌روی، مسیریابی از آدرس به آدرس، زمان سفر/رسیدن زنده هنوز پیاده‌سازی نشده‌اند.
 - موفقیت کامپایل به معنی تست واقعی روی تمام گوشی‌ها یا اعتبارسنجی میدانی نیست.
 
 ## مجوز و انتساب
@@ -67,3 +90,36 @@
 
 ## فونت و مجوز
 فونت Vazir Regular/Bold با مجوز SIL Open Font License 1.1 از مخزن [Amirhv/vazir-font](https://github.com/Amirhv/vazir-font) در برنامه استفاده می‌شود؛ متن مجوز در `assets/fonts/OFL.txt` قرار دارد.
+
+### Offline street data · 0.8.0
+
+The street graph and address index in assets/data/streets.gz and streets.gz.json
+are derived from © OpenStreetMap contributors (ODbL 1.0),
+https://www.openstreetmap.org/copyright via Geofabrik Iran, snapshot 2026-12-20.
+These derivative databases are distributed under ODbL 1.0.
+Rebuild both using scripts/build_streets.py. Shapes estimate plausible roads
+between stops. They do not encode official bus tracks, all turn restrictions,
+platform connections or wheelchair-safe directions. The guide only runs in
+the foreground. Long press to select an endpoint or save a place.
+For a full offline APK, replace assets/data/map.pack locally with the trusted
+2026-Q4-r3 MBTiles before building. Keep the placeholder for a smaller build.
+The app validates the map digest before activation.
+
+### 0.9.0+16 · Android arm64
+
+Flutter renders the RTL map, station and journey sheets and the timetable.
+Rust in native/ implements nearest street node selection, direction checks
+and bounded A* for pedestrian and vehicle geometry. Dart continues to select
+transit itineraries and supplies a fallback for builds without the shared library.
+
+Run cargo test --manifest-path native/Cargo.toml. On Linux with Rust, rustup
+and the Android NDK installed, run bash scripts/build_streets_android.sh
+before flutter build apk --release --target-platform android-arm64.
+CI also compares both implementations through FFI on the packaged graph.
+Use the same private release certificate as build 15. No secrets belong in Git.
+Both distributions use the same offline schedule snapshot and Android ID.
+For the private build, reuse assets/flutter_assets/assets/data/bus_schedule.json
+from the signed build 15 APK (SHA-256 of the schedule file
+bb69196b3f55158b446baf3970ad5e4f8bdb3dd0ccb0a088676a516dc8e91698).
+The repository ships the sample only. Full includes the verified Tehran map.
+Vazirmatn 33.003 is bundled under the SIL Open Font License.

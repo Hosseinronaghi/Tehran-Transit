@@ -61,12 +61,15 @@ class StreetGraph {
     return found;
   }
 
-  List<LatLng>? path(LatLng a, LatLng b, int mask) {
-    final engine = native;
-    return engine == null
-        ? dartPath(a, b, mask)
-        : engine.route(this, a, b, mask);
-  }
+  // Scoped to this request. Alternatives often share several legs.
+  final _segments = <(LatLng, LatLng, int), List<LatLng>?>{};
+  List<LatLng>? path(LatLng a, LatLng b, int mask) =>
+      _segments.putIfAbsent((a, b, mask), () {
+        final engine = native;
+        return engine == null
+            ? dartPath(a, b, mask)
+            : engine.route(this, a, b, mask);
+      });
 
   List<LatLng>? dartPath(LatLng a, LatLng b, int mask) {
     final start = snap(a, mask), end = snap(b, mask, destination: true);
@@ -155,8 +158,9 @@ Future<List<TransitPlan>> alternatives(
 ) async {
   Uint8List? bytes;
   try {
-    bytes = (await rootBundle.load('assets/data/streets.gz')).buffer
-        .asUint8List();
+    bytes = Uint8List.sublistView(
+      await rootBundle.load('assets/data/streets.gz'),
+    );
   } catch (_) {
     /* Schematic fallback. */
   }
@@ -188,8 +192,7 @@ List<TransitPlan> _calculate(
     graph.addLink(from.id, to.id, 'walk', maxWalk: 1200);
   final plans = <TransitPlan>[];
   final seen = <String>{};
-  void add(TripPreference pref, [String? avoid]) {
-    final p = graph.plan(from.id, to.id, preference: pref, avoid: avoid);
+  void collect(TransitPlan? p) {
     if (p != null &&
         seen.add(
           p.legs
@@ -199,27 +202,44 @@ List<TransitPlan> _calculate(
       plans.add(p);
   }
 
-  for (final pref in {preference, ...TripPreference.values}) {
-    add(pref);
-    if (plans.isEmpty) break;
-  }
-  if (plans.length == 1) {
-    for (final leg in plans.first.legs) {
-      if (leg.service != 'walk') {
-        add(preference, leg.service);
-        break;
+  final native = nativeTrips(graph, from.id, to.id, preference);
+  if (native != null) {
+    for (final p in native) {
+      collect(p);
+    }
+  } else {
+    void add(TripPreference pref, [String? avoid]) {
+      collect(graph.dartPlan(from.id, to.id, preference: pref, avoid: avoid));
+    }
+
+    for (final pref in {preference, ...TripPreference.values}) {
+      add(pref);
+      if (plans.isEmpty) break;
+    }
+    if (plans.length == 1) {
+      for (final leg in plans.first.legs) {
+        if (leg.service != 'walk') {
+          add(preference, leg.service);
+          break;
+        }
       }
     }
   }
   if (bytes == null || plans.isEmpty) return plans;
-  final raw = gzip.decode(bytes);
-  final buffer = raw is Uint8List ? raw : Uint8List.fromList(raw);
-  final words = Uint32List.sublistView(buffer);
-  final engine = NativeStreets.open(words);
   try {
-    return plans.map(StreetGraph(words, native: engine).shape).toList();
-  } finally {
-    engine?.dispose();
+    final raw = gzip.decode(bytes);
+    final buffer = raw is Uint8List ? raw : Uint8List.fromList(raw);
+    final words = Uint32List.sublistView(buffer);
+    final engine = NativeStreets.open(words);
+    try {
+      return plans.map(StreetGraph(words, native: engine).shape).toList();
+    } finally {
+      engine?.dispose();
+    }
+  } on FormatException {
+    return plans;
+  } on ArgumentError {
+    return plans;
   }
 }
 

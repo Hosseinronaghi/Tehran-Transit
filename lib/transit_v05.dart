@@ -1234,6 +1234,7 @@ class _TransitHomeState extends State<TransitHome> with WidgetsBindingObserver {
     setState(() {
       followingLocation = false;
       planning = true;
+      choices = [];
       planFailed = false;
       currentPlan = null;
     });

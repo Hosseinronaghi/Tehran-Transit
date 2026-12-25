@@ -16,6 +16,7 @@ import 'persian_digits.dart';
 
 part 'streets.dart';
 part 'native_streets.dart';
+part 'native_transit.dart';
 
 enum TripPreference { balanced, fewerTransfers, lessWalking }
 
@@ -496,6 +497,17 @@ class TransitNetwork {
     TripPreference preference = TripPreference.balanced,
     String? avoid,
   }) {
+    final paths = nativeTrips(this, from, to, preference, avoid: avoid);
+    if (paths != null) return paths.firstOrNull;
+    return dartPlan(from, to, preference: preference, avoid: avoid);
+  }
+
+  TransitPlan? dartPlan(
+    String from,
+    String to, {
+    TripPreference preference = TripPreference.balanced,
+    String? avoid,
+  }) {
     if (!stops.containsKey(from) || !stops.containsKey(to)) return null;
     if (from == to) return TransitPlan([stops[from]!], [], 0, 0, 0);
     const sep = '\u001f';
@@ -519,9 +531,13 @@ class TransitNetwork {
       }
       for (final edge in edges[station] ?? const <TransitLink>[]) {
         if (edge.service == avoid) continue;
-        final nextRide = edge.service == 'walk' ? previousService : edge.ride;
+        final nextRide = edge.service == 'walk'
+            ? (previousService.isEmpty ? '' : '@offboard')
+            : edge.ride;
         final transferCost =
-            previousService.isNotEmpty && previousService != nextRide
+            edge.service != 'walk' &&
+                previousService.isNotEmpty &&
+                previousService != nextRide
             ? (preference == TripPreference.fewerTransfers ? 3200.0 : 440.0)
             : 0.0;
         final next = edge.to + sep + nextRide;
@@ -540,17 +556,23 @@ class TransitNetwork {
     }
     if (goal == null) return null;
     final links = <TransitLink>[];
-    final locations = <TransitStop>[stops[to]!];
+
     var at = goal;
     while (at != start) {
       final link = via[at], previous = parent[at];
       if (link == null || previous == null) return null;
       links.add(link);
-      locations.add(stops[previous.substring(0, previous.indexOf(sep))]!);
+
       at = previous;
     }
-    final routeStops = locations.reversed.toList();
-    final orderedLinks = links.reversed.toList();
+    return _assemble(from, links.reversed.toList());
+  }
+
+  TransitPlan _assemble(String from, List<TransitLink> orderedLinks) {
+    final routeStops = [
+      stops[from]!,
+      for (final edge in orderedLinks) stops[edge.to]!,
+    ];
     final legs = <TransitLeg>[];
     var walk = 0.0, total = 0.0, changes = 0, i = 0;
     String? lastRide;
@@ -567,6 +589,7 @@ class TransitNetwork {
       }
       if (service == 'walk') {
         walk += meters;
+        if (lastRide != null) lastRide = '@offboard';
       } else {
         if (lastRide != null && lastRide != ride) changes++;
         lastRide = ride;

@@ -14,3 +14,4 @@ path=android/app/src/main/jniLibs/arm64-v8a
 mkdir -p "$path"
 cp native/target/aarch64-linux-android/release/libraha_streets.so "$path/"
 "$bin/llvm-nm" -D "$path/libraha_streets.so" |grep raha_path_v1
+"$bin/llvm-nm" -D "$path/libraha_streets.so" |grep raha_transit_v1
